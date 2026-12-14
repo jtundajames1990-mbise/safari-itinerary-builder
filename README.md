@@ -306,7 +306,27 @@ All button names below match the exact labels in the interface.
 
 ---
 
-## 9. Security notes
+## 9. Deploying on Vercel (PostgreSQL)
+
+Production deployment uses the `prisma/postgres/schema.prisma` schema (provider `postgresql`, committed migration in `prisma/postgres/migrations/20261214130000_init/`) while local development keeps SQLite.
+
+- Vercel project: `safari-itinerary-builder` (production URL configured in `APP_URL`).
+- Required production env vars: `DATABASE_URL` (Postgres connection string, e.g. Prisma Postgres/Neon from the Vercel Marketplace), `AUTH_SECRET`, `APP_URL`.
+- `scripts/generate-prisma.mjs` generates the PostgreSQL Prisma client when `VERCEL` is set (or `DATABASE_PROVIDER=postgres`), otherwise the SQLite client.
+- `scripts/deploy-db.mjs` runs during the Vercel build: it applies pending PostgreSQL migrations with `prisma migrate deploy` and seeds the demo operator + public library only when the database has zero operators. Locally (no `VERCEL` env) it is a no-op.
+- Manual equivalents for a Postgres database:
+
+```bash
+DATABASE_URL="postgres://…" npm run db:pg:generate
+DATABASE_URL="postgres://…" npm run db:pg:deploy
+DATABASE_URL="postgres://…" npm run db:pg:seed
+```
+
+- `next.config.ts` externalizes `@react-pdf/renderer`, `pdfkit`, and `fontkit` and traces `pdfkit`'s `data` and `standard-fonts` directories so PDF routes render on Vercel serverless functions.
+
+---
+
+## 10. Security notes
 
 - All mutations are server actions or route handlers with server-side Zod/manual validation, ownership checks against `operatorId`, and audit logging.
 - Share tokens are random, stored only as SHA-256 hashes, scope access to a single proposal snapshot, can expire and be revoked, and public endpoints are rate-limited.

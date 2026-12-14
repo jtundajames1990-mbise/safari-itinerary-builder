@@ -897,7 +897,10 @@ export async function createShareLink(
     detail: { version: proposal.version, expiresAt: expiresAt?.toISOString() ?? null },
   });
 
-  const base = process.env.APP_URL?.replace(/\/$/, "") ?? "http://localhost:3000";
+  const vercelHost = process.env.VERCEL_PROJECT_PRODUCTION_URL ?? process.env.VERCEL_URL;
+  const base = (
+    process.env.APP_URL ?? (vercelHost ? `https://${vercelHost}` : "http://localhost:3000")
+  ).replace(/\/$/, "");
   revalidatePath(`/itineraries/${itineraryId}`);
   return {
     success: "Secure link created. Copy it now — for safety the raw link is only shown once.",

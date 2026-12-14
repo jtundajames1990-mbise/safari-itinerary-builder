@@ -1,0 +1,418 @@
+// Tour Operator Itinerary Builder — data model
+// SQLite locally; all enums are stored as validated strings and JSON as text
+// (portable to PostgreSQL in production).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Operator {
+  id            String   @id @default(cuid())
+  name          String
+  slug          String   @unique
+  email         String?
+  phone         String?
+  website       String?
+  address       String?
+  logoUrl       String?
+  brandColor    String   @default("#1E3A2F")
+  currency      String   @default("USD")
+  taxRatePct    Float    @default(0)
+  taxInclusive  Boolean  @default(false)
+  defaultMarkupPct Float  @default(20)
+  depositPct    Float    @default(30)
+  termsText     String?
+  workflowJson  String   @default("{}")
+  createdAt     DateTime @default(now())
+
+  users         User[]
+  clients       Client[]
+  itineraries   Itinerary[]
+  libraryItems  LibraryItem[]
+  suppliers     Supplier[]
+  templates     Template[]
+  proposals     Proposal[]
+  bookings      Booking[]
+  documents     Document[]
+  auditLogs     AuditLog[]
+  notifications Notification[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("OPERATOR")
+  operatorId   String
+  operator     Operator @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+
+  auditLogs AuditLog[]
+}
+
+model Client {
+  id         String   @id @default(cuid())
+  operatorId String
+  operator   Operator @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  name       String
+  email      String?
+  phone      String?
+  country    String?
+  notes      String?
+  createdAt  DateTime @default(now())
+
+  itineraries Itinerary[]
+
+  @@index([operatorId])
+}
+
+model Itinerary {
+  id            String    @id @default(cuid())
+  operatorId    String
+  operator      Operator  @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  clientId      String?
+  client        Client?   @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  createdById   String?
+
+  reference     String    @unique
+  title         String
+  status        String    @default("DRAFT")
+  travelStyle   String    @default("mid-range")
+  language      String    @default("English")
+  currency      String    @default("USD")
+  country       String    @default("Tanzania")
+  regions       String?
+
+  adults        Int       @default(2)
+  children      Int       @default(0)
+  childrenAges  String?
+
+  startDate     DateTime?
+  endDate       DateTime?
+  introduction  String?
+  internalNotes String?
+  highlights    String?
+  heroImageUrl  String?
+
+  markupPct     Float?
+  taxRatePct    Float?
+  taxInclusive  Boolean?
+  depositPct    Float?
+  discountType  String?
+  discountValue Float?
+  feeRatePct    Float?
+  fixedFee      Float?
+  perPersonFee  Float?
+  singleSupplement Float?
+  singleTravelers  Int?
+  overrideTotal    Float?
+  overrideReason   String?
+
+  inclusions            String?
+  exclusions            String?
+  accommodationSummary  String?
+  transportSummary      String?
+  parkFeesNote          String?
+  bookingConditions     String?
+  paymentSchedule       String?
+  cancellationPolicy    String?
+  childPolicy           String?
+  luggageGuidance       String?
+  clothingEquipment     String?
+  healthInfo            String?
+  importantNotes        String?
+  emergencyContact      String?
+
+  templateSourceId String?
+  issuedAt         DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  days      ItineraryDay[]
+  costItems CostItem[]
+  proposals Proposal[]
+  bookings  Booking[]
+  documents Document[]
+
+  @@index([operatorId])
+  @@index([operatorId, status])
+  @@index([operatorId, updatedAt])
+}
+
+model ItineraryDay {
+  id          String    @id @default(cuid())
+  itineraryId String
+  itinerary   Itinerary @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
+
+  dayNumber         Int
+  date              DateTime?
+  title             String    @default("")
+  destination       String?
+  routeDescription  String?
+  description       String?
+  startTime         String?
+  endTime           String?
+
+  accommodation     String?
+  roomType          String?
+  mealPlan          String?
+  breakfast         Boolean   @default(false)
+  lunch             Boolean   @default(false)
+  dinner            Boolean   @default(false)
+  packedLunch       Boolean   @default(false)
+
+  vehicle           String?
+  guide             String?
+  driveKm           Float?
+  driveMinutes      Int?
+
+  parkVisits        String?
+  optionalActivities String?
+  includedServices  String?
+  excludedServices  String?
+  imagesJson        String?
+  travelerNotes     String?
+
+  activities DayActivity[]
+  costItems  CostItem[]
+
+  @@unique([itineraryId, dayNumber])
+  @@index([itineraryId])
+}
+
+model DayActivity {
+  id              String       @id @default(cuid())
+  dayId           String
+  day             ItineraryDay @relation(fields: [dayId], references: [id], onDelete: Cascade)
+  name            String
+  category        String       @default("activity")
+  time            String?
+  durationMinutes Int?
+  location        String?
+  price           Float?
+  currency        String?
+  optional        Boolean      @default(false)
+  sortOrder       Int          @default(0)
+  notes           String?
+}
+
+model CostItem {
+  id          String       @id @default(cuid())
+  itineraryId String
+  itinerary   Itinerary    @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
+  dayId       String?
+  day         ItineraryDay? @relation(fields: [dayId], references: [id], onDelete: SetNull)
+
+  category  String
+  basis     String  @default("PER_TRIP")
+  label     String
+  unitPrice Float   @default(0)
+  quantity  Float?
+  nights    Float?
+  days      Float?
+  optional  Boolean @default(false)
+  supplierId String?
+  notes     String?
+  currency  String?
+  sortOrder Int     @default(0)
+
+  @@index([itineraryId])
+}
+
+model Supplier {
+  id         String   @id @default(cuid())
+  operatorId String
+  operator   Operator @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  name       String
+  type       String?
+  email      String?
+  phone      String?
+  notes      String?
+  createdAt  DateTime @default(now())
+
+  @@index([operatorId])
+}
+
+model LibraryItem {
+  id             String    @id @default(cuid())
+  operatorId     String?
+  operator       Operator? @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  isPublic       Boolean   @default(false)
+  category       String
+  name           String
+  description    String?
+  location       String?
+  imageUrl       String?
+  durationMinutes Int?
+  price          Float?
+  currency       String?
+  supplierName   String?
+  supplierContact String?
+  inclusions     String?
+  notes          String?
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+
+  @@index([operatorId])
+  @@index([category])
+}
+
+model Template {
+  id           String   @id @default(cuid())
+  operatorId   String
+  operator     Operator @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  name         String
+  description  String?
+  durationDays Int?
+  snapshotJson String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([operatorId])
+}
+
+model Proposal {
+  id          String    @id @default(cuid())
+  itineraryId String
+  itinerary   Itinerary @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
+  operatorId  String
+  operator    Operator  @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+
+  version      Int
+  status       String    @default("ISSUED")
+  snapshotJson String
+  totalSelling Float
+  currency     String
+  depositAmount Float
+  issuedAt     DateTime  @default(now())
+  responseAt   DateTime?
+
+  feedback ClientFeedback[]
+  shares   ProposalShareToken[]
+
+  @@unique([itineraryId, version])
+  @@index([operatorId])
+}
+
+model ProposalShareToken {
+  id          String   @id @default(cuid())
+  proposalId  String
+  proposal    Proposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  tokenHash   String   @unique
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  lastAccessedAt DateTime?
+
+  @@index([proposalId])
+}
+
+model ClientFeedback {
+  id         String   @id @default(cuid())
+  proposalId String
+  proposal   Proposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  type       String
+  message    String?
+  clientName String?
+  clientEmail String?
+  versionInt Int
+  createdAt  DateTime @default(now())
+
+  @@index([proposalId])
+}
+
+model Booking {
+  id          String    @id @default(cuid())
+  operatorId  String
+  operator    Operator  @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  itineraryId String
+  itinerary   Itinerary @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
+  proposalId  String?
+
+  status         String   @default("PENDING")
+  totalAmount    Float
+  depositAmount  Float
+  currency       String
+  confirmedAt    DateTime?
+  cancelledAt    DateTime?
+  cancellationReason String?
+  createdAt      DateTime @default(now())
+
+  payments Payment[]
+
+  @@index([operatorId])
+  @@index([itineraryId])
+}
+
+model Payment {
+  id        String  @id @default(cuid())
+  bookingId String
+  booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  amount   Float
+  currency String
+  method   String @default("MANUAL")
+  status   String @default("DUE")
+  reference String?
+  dueDate  DateTime?
+  paidAt   DateTime?
+  notes    String?
+  createdAt DateTime @default(now())
+
+  @@index([bookingId])
+}
+
+model Document {
+  id          String   @id @default(cuid())
+  operatorId  String
+  operator    Operator @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  itineraryId String
+  itinerary   Itinerary @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
+  proposalId  String?
+  type        String
+  format      String   @default("PDF")
+  createdAt   DateTime @default(now())
+  createdById String?
+
+  @@index([operatorId])
+  @@index([itineraryId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  operatorId String
+  operator   Operator @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String
+  entity     String
+  entityId   String
+  detailJson String?
+  createdAt  DateTime @default(now())
+
+  @@index([operatorId, createdAt])
+  @@index([entity, entityId])
+}
+
+model Notification {
+  id         String   @id @default(cuid())
+  operatorId String
+  operator   Operator @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  type       String
+  title      String
+  body       String?
+  entityType String?
+  entityId   String?
+  dedupeKey  String
+  readAt     DateTime?
+  createdAt  DateTime @default(now())
+
+  @@unique([operatorId, dedupeKey])
+  @@index([operatorId, createdAt])
+}
