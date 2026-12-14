@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { buildProposalSnapshot, parseSnapshot } from "@/lib/proposal";
 import { PDF_DOC_TYPES, renderTravelPdf } from "@/components/pdf/document";
 import type { PdfDocType, PdfData, PdfBooking } from "@/components/pdf/document";
+import { appBaseUrl } from "@/lib/brand";
+import { documentVerifyUrl } from "@/lib/verify";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -79,7 +81,14 @@ export async function GET(
     ).snapshot;
   }
 
-  const data: PdfData = { docType, snapshot, booking };
+  const qr =
+    docType === "itinerary" || docType === "invoice"
+      ? {
+          url: documentVerifyUrl(appBaseUrl(), { itineraryId, docType, reference: snapshot.reference }),
+          caption: "Scan to verify",
+        }
+      : null;
+  const data: PdfData = { docType, snapshot, booking, qr };
   let buffer: Buffer;
   try {
     buffer = await renderTravelPdf(data);

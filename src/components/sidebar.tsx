@@ -60,14 +60,12 @@ function NavIcon({ d }: { d: string }) {
 function Brand() {
   return (
     <Link href="/dashboard" className="flex items-center gap-3">
-      <svg width="28" height="28" viewBox="0 0 34 34" fill="none" aria-hidden="true">
-        <circle cx="17" cy="17" r="15.5" stroke="#B08D57" strokeWidth="1" />
-        <circle cx="17" cy="17" r="5" fill="#B08D57" />
-      </svg>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/brand/things-to-do-and-safaris.png" alt="" className="h-9 w-9 flex-none" />
       <span className="leading-none">
-        <span className="block font-display text-[17px] text-ivory">Safari Atelier</span>
-        <span className="mt-1 block text-[9px] uppercase tracking-luxe text-gold-soft">
-          Itinerary Studio
+        <span className="block font-display text-[15px] leading-tight text-ivory">Things To Do and Safaris</span>
+        <span className="mt-1 block text-[8px] uppercase tracking-luxe text-gold-soft">
+          Marketplace
         </span>
       </span>
     </Link>

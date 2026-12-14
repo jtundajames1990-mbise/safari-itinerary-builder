@@ -15,9 +15,9 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Safari Atelier · Itinerary Studio",
+  title: "Things To Do and Safaris Marketplace · Itinerary Studio",
   description:
-    "Build, price, present and convert safari itineraries for your tour operation.",
+    "Build, price, present and convert safari itineraries for your tour operation on Things To Do and Safaris Marketplace.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -1,4 +1,4 @@
-# Safari Atelier — Premium Tour Operator Itinerary Builder
+# Things To Do and Safaris Marketplace — Tour Operator Itinerary Builder
 
 A multi-tenant workspace for safari and experiences operators: build day-by-day itineraries, price them with a transparent rule engine, issue versioned proposals, share them through secure client links, and manage the resulting bookings and payments.
 
@@ -105,7 +105,11 @@ No `.env` secret is ever rendered into the UI or returned by an API. The Setting
 - Operator routes: `/api/pdf/[docType]/[itineraryId]` — session required, tenant-scoped, records a `Document` row; returns inline PDF; `404` for unknown itinerary, `401` without session.
 - Public routes: `/api/pdf/public/[token]/[docType]` — only `itinerary`, `quotation`, `summary`; token-hash lookup; `404` unknown, `410` expired/revoked; rate-limited.
 - Quotation uses the latest issued proposal snapshot when present, otherwise builds a fresh snapshot; confirmation/invoice require a booking.
-- Styled ivory/forest/gold with logo (when reachable), operator contact, page numbers, day cards, price summary, payment ledger, and a sign-off block. Images can be retried without remote images if fetching fails.
+- Styled ivory/forest/gold. Every document carries the **Things To Do and Safaris Marketplace** name and geometric brand logo in the header and footer, plus the operator's name, contact details, and operator logo when a **Logo URL** is set in Settings.
+- **QR codes** appear on the **Detailed itinerary** and **Invoice** PDFs, in the top-right of page 1:
+  - Operator-generated itinerary and invoice: `Scan to verify` → links to the branded public verification page `/verify/<itineraryId>?d=…&r=…&t=…`, signed with an HMAC so only genuine documents resolve. The page shows the document type, reference, journey title, travel dates and operator contact details.
+  - Public itinerary PDF (downloaded from a share link): `Scan to view` → links directly to the public proposal page `/p/<token>`.
+- Marketplace brand assets live in `public/brand/` (`things-to-do-and-safaris.svg` and `.png`) and are embedded into PDFs as data URIs so they render even when remote images fail. Replace the PNG with your own artwork (same filename) to change the document logo. Images can be retried without remote images if fetching fails; the brand mark and QR code are always retained.
 
 ### Notifications and audit
 - `notify()` upserts notifications with a `dedupeKey` (e.g. booking confirmed, client accepted/declined/requested changes, proposal issued/revoked).
@@ -136,6 +140,7 @@ No `.env` secret is ever rendered into the UI or returned by an API. The Setting
 | Builder UI | `src/components/builder/{overview-form,days-tab,route-tab,pricing-tab,terms-form,proposal-tab}.tsx`, `types.ts` |
 | Proposal & public | `src/components/proposal-view.tsx`, `src/app/preview/[id]/page.tsx`, `src/app/p/[token]/{page,actions,public-actions}.tsx` |
 | PDFs | `src/components/pdf/document.tsx`, `src/app/api/pdf/[docType]/[itineraryId]/route.ts`, `src/app/api/pdf/public/[token]/[docType]/route.ts` |
+| Marketplace brand & QR verification | `src/lib/brand.ts`, `src/lib/verify.ts`, `public/brand/things-to-do-and-safaris.{svg,png}`, `src/app/verify/[itineraryId]/page.tsx` |
 
 ---
 
@@ -150,6 +155,7 @@ No `.env` secret is ever rendered into the UI or returned by an API. The Setting
 | Browser smoke test (demo operator) | Login, dashboard, library, templates, bookings, settings all render; full happy path completed (see below) |
 | Tenant isolation | Second workspace "Kilima Journeys" registered via UI: dashboard empty state, zero itineraries/clients/bookings/templates; demo itinerary and booking URLs return 404; operator PDF without session returns 401. Scratch workspace removed afterwards. |
 | PDF endpoints (demo operator) | All five types returned `200 application/pdf`; unknown itinerary `404`; unauthenticated `401`; invalid public token `404` |
+| Branding & QR | All five PDF types carry the Things To Do and Safaris Marketplace name and logo plus operator details; itinerary and invoice show a scannable QR; `/verify/<id>` validates genuine signed links (`200`) and rejects tampered tokens; public itinerary PDF QR points to `/p/<token>` |
 
 Happy path exercised end-to-end in the in-app browser + HTTP checks:
 1. Created itinerary `SAF-2026-QFTFP` (7 days, 10–16 Feb 2027, client Jonas Weber), saved Day 1, added and edited cost items (total cost $4,940 → selling $5,928, deposit $1,778.40, margin 16.67%), saved inclusions/policies.
@@ -290,6 +296,7 @@ All button names below match the exact labels in the interface.
    - When confirmed, click **Mark trip completed** after travel.
    - To cancel, open the cancel section, enter a **Cancellation reason \***, and click **Confirm cancellation**.
 6. Use **Open itinerary**, **Client preview**, **Confirmation PDF** and **Invoice PDF** from the booking header. **Invoice PDF** is hidden for cancelled bookings. The itinerary header also offers **Preview proposal** and **Download PDF**.
+7. The **Detailed itinerary** and **Invoice** PDFs include a QR code in the top-right corner of page 1. Scanning the `Scan to verify` code opens the branded verification page showing the reference, document type, journey title, travel dates and your operator contact details. Every PDF header and footer displays **Things To Do and Safaris Marketplace** with its logo and your operator name. To add your own operator logo, go to **Settings**, paste a public HTTPS image URL into **Logo URL**, and click **Save profile**.
 
 ### N. Save and reuse templates
 
@@ -322,7 +329,7 @@ DATABASE_URL="postgres://…" npm run db:pg:deploy
 DATABASE_URL="postgres://…" npm run db:pg:seed
 ```
 
-- `next.config.ts` externalizes `@react-pdf/renderer`, `pdfkit`, and `fontkit` and traces `pdfkit`'s `data` and `standard-fonts` directories so PDF routes render on Vercel serverless functions.
+- `next.config.ts` externalizes `@react-pdf/renderer`, `pdfkit`, and `fontkit` and traces `pdfkit`'s `data` and `standard-fonts` directories plus `public/brand/**/*` so PDF routes render and embed the marketplace logo on Vercel serverless functions.
 
 ---
 
@@ -333,3 +340,4 @@ DATABASE_URL="postgres://…" npm run db:pg:seed
 - Session cookies are `httpOnly`, `SameSite=Lax`, and `Secure` in production.
 - Optional integration keys are read server-side only; the UI displays presence booleans, never values.
 - Uploaded/remote images in PDFs are fetched server-side with a safe retry that drops images if fetching fails.
+- Document verification links embedded in QR codes are HMAC-signed with `AUTH_SECRET`; the `/verify/<itineraryId>` page exposes only reference, document type, journey title, travel dates and operator contact details, and is rate-limited. It does not expose pricing, client details, notes or full itinerary content.

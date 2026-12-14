@@ -1,8 +1,12 @@
 /* eslint-disable jsx-a11y/alt-text -- @react-pdf/renderer Image is not a DOM img */
 import React from "react";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import QRCode from "qrcode";
 import { Document, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import type { ProposalSnapshot } from "@/lib/proposal";
 import { formatDate, formatMoney } from "@/lib/format";
+import { MARKETPLACE_BRAND } from "@/lib/brand";
 
 export type PdfDocType = "itinerary" | "quotation" | "summary" | "confirmation" | "invoice";
 
@@ -36,10 +40,16 @@ export interface PdfBooking {
   payments: PdfPayment[];
 }
 
+export interface PdfQr {
+  url: string;
+  caption: string;
+}
+
 export interface PdfData {
   docType: PdfDocType;
   snapshot: ProposalSnapshot;
   booking: PdfBooking | null;
+  qr?: PdfQr | null;
 }
 
 const C = {
@@ -73,12 +83,37 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   brandBlock: { flexDirection: "row", alignItems: "center", gap: 8 },
-  logo: { width: 46, height: 46, objectFit: "contain" },
+  brandLogo: { width: 38, height: 38, objectFit: "contain" },
   brandName: { fontFamily: "Times-Bold", fontSize: 14, color: C.forest },
-  brandTag: { fontSize: 7, letterSpacing: 1.4, textTransform: "uppercase", color: C.muted, marginTop: 2 },
+  brandTag: { fontSize: 6.6, letterSpacing: 1.3, textTransform: "uppercase", color: C.muted, marginTop: 2 },
   docMeta: { alignItems: "flex-end" },
   docLabel: { fontSize: 8, letterSpacing: 1.8, textTransform: "uppercase", color: C.gold },
   docRef: { fontSize: 8, color: C.muted, marginTop: 3 },
+  operatorLine: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
+  operatorLogo: { width: 14, height: 14, objectFit: "contain", borderRadius: 7 },
+  operatorName: { fontSize: 7.4, color: C.forestSoft },
+  qrRow: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
+  qrTitleCol: { flex: 1, paddingRight: 14 },
+  qrCard: {
+    width: 90,
+    alignItems: "center",
+    borderWidth: 0.6,
+    borderColor: C.line,
+    backgroundColor: C.cream,
+    borderRadius: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+  },
+  qrImage: { width: 72, height: 72 },
+  qrLabel: {
+    fontSize: 6.2,
+    letterSpacing: 1.1,
+    textTransform: "uppercase",
+    color: C.forest,
+    marginTop: 4,
+    textAlign: "center",
+  },
+  qrRef: { fontSize: 6, color: C.muted, marginTop: 1.5, textAlign: "center" },
   hero: { width: "100%", height: 140, objectFit: "cover", marginBottom: 14, borderRadius: 2 },
   title: { fontFamily: "Times-Bold", fontSize: 23, color: C.ink, lineHeight: 1.2 },
   subtitle: { fontSize: 9, color: C.muted, marginTop: 4 },
@@ -155,12 +190,17 @@ const styles = StyleSheet.create({
     right: 42,
     flexDirection: "row",
     justifyContent: "space-between",
+    alignItems: "flex-end",
     fontSize: 7,
     color: C.muted,
     borderTopWidth: 0.6,
     borderTopColor: C.line,
     paddingTop: 5,
   },
+  footerCopy: { flex: 1, paddingRight: 12 },
+  footerBrand: { fontSize: 7, color: C.forest, fontFamily: "Helvetica-Bold" },
+  footerMeta: { fontSize: 6.6, color: C.muted, marginTop: 1.5 },
+  footerPage: { fontSize: 7, color: C.muted },
   note: {
     marginTop: 14,
     backgroundColor: C.cream,
@@ -173,16 +213,28 @@ const styles = StyleSheet.create({
   signLine: { flex: 1, borderTopWidth: 0.7, borderTopColor: C.muted, paddingTop: 4, fontSize: 7.5, color: C.muted },
 });
 
-function DocHeader({ data, includeImages, label }: { data: PdfData; includeImages: boolean; label: string }) {
+function DocHeader({
+  data,
+  includeImages,
+  label,
+  brandLogoDataUrl,
+}: {
+  data: PdfData;
+  includeImages: boolean;
+  label: string;
+  brandLogoDataUrl: string | null;
+}) {
   const op = data.snapshot.operator;
   const issued = data.snapshot.issuedAt ? formatDate(new Date(data.snapshot.issuedAt)) : "";
   return (
     <View style={styles.header} fixed>
       <View style={styles.brandBlock}>
-        {includeImages && op.logoUrl ? <Image src={op.logoUrl} style={styles.logo} /> : null}
+        {brandLogoDataUrl ? <Image src={brandLogoDataUrl} style={styles.brandLogo} /> : null}
         <View>
-          <Text style={styles.brandName}>{op.name}</Text>
-          <Text style={styles.brandTag}>{op.website ? op.website.replace(/^https?:\/\//, "") : "Private journeys"}</Text>
+          <Text style={styles.brandName}>{MARKETPLACE_BRAND.name}</Text>
+          <Text style={styles.brandTag}>
+            {MARKETPLACE_BRAND.descriptor}  ·  Curated journeys
+          </Text>
         </View>
       </View>
       <View style={styles.docMeta}>
@@ -191,6 +243,10 @@ function DocHeader({ data, includeImages, label }: { data: PdfData; includeImage
           {data.snapshot.reference}
           {issued ? ` · Issued ${issued}` : ""}
         </Text>
+        <View style={styles.operatorLine}>
+          {includeImages && op.logoUrl ? <Image src={op.logoUrl} style={styles.operatorLogo} /> : null}
+          <Text style={styles.operatorName}>Operated by {op.name}</Text>
+        </View>
       </View>
     </View>
   );
@@ -203,41 +259,67 @@ function Footer({ data }: { data: PdfData }) {
     .join("  ·  ");
   return (
     <View style={styles.footer} fixed>
-      <Text>
-        {op.name}
-        {op.address ? `  ·  ${op.address}` : ""}
-      </Text>
-      <Text>{contact}</Text>
-      <Text render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`} />
+      <View style={styles.footerCopy}>
+        <Text style={styles.footerBrand}>
+          {MARKETPLACE_BRAND.fullName}  ·  {op.name}
+        </Text>
+        <Text style={styles.footerMeta}>
+          {[op.address, contact].filter(Boolean).join("  ·  ") || op.name}
+        </Text>
+      </View>
+      <Text
+        style={styles.footerPage}
+        render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`}
+      />
     </View>
   );
 }
 
-function TitleBlock({ data, includeImages }: { data: PdfData; includeImages: boolean }) {
+function TitleBlock({
+  data,
+  includeImages,
+  qrDataUrl,
+}: {
+  data: PdfData;
+  includeImages: boolean;
+  qrDataUrl: string | null;
+}) {
   const s = data.snapshot;
   const p = s.pricing;
   const showHero = includeImages && s.heroImageUrl && (data.docType === "itinerary" || data.docType === "quotation");
+  const showQr = Boolean(qrDataUrl && data.qr && (data.docType === "itinerary" || data.docType === "invoice"));
   return (
     <View>
       {showHero ? <Image src={s.heroImageUrl!} style={styles.hero} /> : null}
-      <Text style={styles.title}>{s.title}</Text>
-      <Text style={styles.subtitle}>
-        {[s.country, s.regions.join(" · "), s.travelStyle.replaceAll("-", " ")].filter(Boolean).join("   ·   ")}
-      </Text>
-      <View style={styles.metaRow}>
-        {s.startDate && s.endDate ? (
-          <Text style={styles.metaChip}>
-            {formatDate(new Date(s.startDate))} – {formatDate(new Date(s.endDate))}
+      <View style={showQr ? styles.qrRow : undefined}>
+        <View style={showQr ? styles.qrTitleCol : undefined}>
+          <Text style={styles.title}>{s.title}</Text>
+          <Text style={styles.subtitle}>
+            {[s.country, s.regions.join(" · "), s.travelStyle.replaceAll("-", " ")].filter(Boolean).join("   ·   ")}
           </Text>
+          <View style={styles.metaRow}>
+            {s.startDate && s.endDate ? (
+              <Text style={styles.metaChip}>
+                {formatDate(new Date(s.startDate))} – {formatDate(new Date(s.endDate))}
+              </Text>
+            ) : null}
+            <Text style={styles.metaChip}>
+              {s.days} days · {s.nights} nights
+            </Text>
+            <Text style={styles.metaChip}>
+              {p.adults} adult{p.adults === 1 ? "" : "s"}
+              {p.children > 0 ? ` · ${p.children} child${p.children === 1 ? "" : "ren"}` : ""}
+            </Text>
+            {s.client ? <Text style={styles.metaChip}>Prepared for {s.client.name}</Text> : null}
+          </View>
+        </View>
+        {showQr && qrDataUrl && data.qr ? (
+          <View style={styles.qrCard} wrap={false}>
+            <Image src={qrDataUrl} style={styles.qrImage} />
+            <Text style={styles.qrLabel}>{data.qr.caption}</Text>
+            <Text style={styles.qrRef}>{s.reference}</Text>
+          </View>
         ) : null}
-        <Text style={styles.metaChip}>
-          {s.days} days · {s.nights} nights
-        </Text>
-        <Text style={styles.metaChip}>
-          {p.adults} adult{p.adults === 1 ? "" : "s"}
-          {p.children > 0 ? ` · ${p.children} child${p.children === 1 ? "" : "ren"}` : ""}
-        </Text>
-        {s.client ? <Text style={styles.metaChip}>Prepared for {s.client.name}</Text> : null}
       </View>
     </View>
   );
@@ -520,9 +602,13 @@ function PaymentsSection({ data }: { data: PdfData }) {
 export function TravelDocument({
   data,
   includeImages,
+  brandLogoDataUrl = null,
+  qrDataUrl = null,
 }: {
   data: PdfData;
   includeImages: boolean;
+  brandLogoDataUrl?: string | null;
+  qrDataUrl?: string | null;
 }) {
   const s = data.snapshot;
   const doc = data.docType;
@@ -534,11 +620,16 @@ export function TravelDocument({
       title={`${DOC_TITLES[doc]} — ${s.title}`}
       author={s.operator.name}
       subject={s.reference}
-      creator="Safari Atelier"
+      creator={MARKETPLACE_BRAND.fullName}
     >
       <Page size="A4" style={styles.page}>
-        <DocHeader data={data} includeImages={includeImages} label={DOC_TITLES[doc]} />
-        <TitleBlock data={data} includeImages={includeImages} />
+        <DocHeader
+          data={data}
+          includeImages={includeImages}
+          label={DOC_TITLES[doc]}
+          brandLogoDataUrl={brandLogoDataUrl}
+        />
+        <TitleBlock data={data} includeImages={includeImages} qrDataUrl={qrDataUrl} />
 
         {doc === "invoice" ? (
           <View style={styles.note} wrap={false}>
@@ -609,10 +700,51 @@ export function TravelDocument({
   );
 }
 
-export async function renderTravelPdf(data: PdfData): Promise<Buffer> {
+let brandLogoPromise: Promise<string | null> | null = null;
+
+function loadBrandLogoDataUrl(): Promise<string | null> {
+  brandLogoPromise ??= readFile(path.join(process.cwd(), "public", MARKETPLACE_BRAND.logoPath.replace(/^\//, "")))
+    .then((buffer) => `data:image/png;base64,${buffer.toString("base64")}`)
+    .catch(() => null);
+  return brandLogoPromise;
+}
+
+async function buildQrDataUrl(qr: PdfQr | null | undefined): Promise<string | null> {
+  if (!qr?.url) return null;
   try {
-    return await renderToBuffer(<TravelDocument data={data} includeImages />);
+    return await QRCode.toDataURL(qr.url, {
+      errorCorrectionLevel: "M",
+      margin: 1,
+      width: 288,
+      color: { dark: "#1E3A2FFF", light: "#FFFFFFFF" },
+    });
   } catch {
-    return await renderToBuffer(<TravelDocument data={data} includeImages={false} />);
+    return null;
+  }
+}
+
+export async function renderTravelPdf(data: PdfData): Promise<Buffer> {
+  const [brandLogoDataUrl, qrDataUrl] = await Promise.all([
+    loadBrandLogoDataUrl(),
+    buildQrDataUrl(data.qr),
+  ]);
+  try {
+    return await renderToBuffer(
+      <TravelDocument
+        data={data}
+        includeImages
+        brandLogoDataUrl={brandLogoDataUrl}
+        qrDataUrl={qrDataUrl}
+      />,
+    );
+  } catch {
+    return await renderToBuffer(
+      <TravelDocument
+        data={data}
+        includeImages={false}
+        brandLogoDataUrl={brandLogoDataUrl}
+        qrDataUrl={qrDataUrl}
+      />,
+    );
   }
 }

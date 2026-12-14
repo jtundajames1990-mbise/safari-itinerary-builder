@@ -14,16 +14,14 @@ function Unavailable({ detail }: { detail?: string }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-ivory px-6 py-16">
       <div className="w-full max-w-lg rounded-2xl border border-line bg-white p-10 text-center shadow-card">
-        <svg width="40" height="40" viewBox="0 0 34 34" fill="none" className="mx-auto" aria-hidden="true">
-          <circle cx="17" cy="17" r="15.5" stroke="#B08D57" strokeWidth="1" />
-          <circle cx="17" cy="17" r="5" fill="#B08D57" />
-        </svg>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand/things-to-do-and-safaris.png" alt="" className="mx-auto h-12 w-12" />
         <h1 className="mt-5 font-display text-2xl text-charcoal">This proposal link is unavailable</h1>
         <p className="mt-3 text-sm leading-relaxed text-muted">
           {detail ??
             "The link may have expired, been revoked by the operator, or never existed. Ask your tour operator for a fresh, secure link."}
         </p>
-        <p className="mt-6 text-[11px] uppercase tracking-luxe text-muted">Safari Atelier · Secure proposals</p>
+        <p className="mt-6 text-[11px] uppercase tracking-luxe text-muted">Things To Do and Safaris Marketplace · Secure proposals</p>
       </div>
     </main>
   );

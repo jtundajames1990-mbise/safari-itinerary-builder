@@ -12,6 +12,7 @@ import { buildProposalSnapshot } from "@/lib/proposal";
 import { canTransitionItinerary } from "@/lib/workflow";
 import { CURRENCIES, COST_CATEGORIES, BASIS_TYPES, STATUS_LABELS } from "@/lib/constants";
 import type { SessionUser } from "@/lib/rbac";
+import { appBaseUrl } from "@/lib/brand";
 import {
   formBool,
   formNum,
@@ -897,10 +898,7 @@ export async function createShareLink(
     detail: { version: proposal.version, expiresAt: expiresAt?.toISOString() ?? null },
   });
 
-  const vercelHost = process.env.VERCEL_PROJECT_PRODUCTION_URL ?? process.env.VERCEL_URL;
-  const base = (
-    process.env.APP_URL ?? (vercelHost ? `https://${vercelHost}` : "http://localhost:3000")
-  ).replace(/\/$/, "");
+  const base = appBaseUrl();
   revalidatePath(`/itineraries/${itineraryId}`);
   return {
     success: "Secure link created. Copy it now — for safety the raw link is only shown once.",

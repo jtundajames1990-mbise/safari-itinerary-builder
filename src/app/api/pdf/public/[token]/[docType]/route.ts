@@ -6,6 +6,7 @@ import { parseSnapshot } from "@/lib/proposal";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { PUBLIC_PDF_TYPES, renderTravelPdf } from "@/components/pdf/document";
 import type { PdfDocType, PdfData } from "@/components/pdf/document";
+import { appBaseUrl } from "@/lib/brand";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,7 +37,14 @@ export async function GET(
   }
 
   const snapshot = parseSnapshot(tokenRecord.proposal.snapshotJson);
-  const data: PdfData = { docType, snapshot, booking: null };
+  const qr =
+    docType === "itinerary"
+      ? {
+          url: `${appBaseUrl()}/p/${encodeURIComponent(token)}`,
+          caption: "Scan to view",
+        }
+      : null;
+  const data: PdfData = { docType, snapshot, booking: null, qr };
 
   let buffer: Buffer;
   try {

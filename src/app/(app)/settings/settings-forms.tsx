@@ -55,6 +55,9 @@ export function ProfileForm({
         <div className="md:col-span-2">
           <label className="label">Logo URL</label>
           <input className="input" name="logoUrl" type="url" defaultValue={operator.logoUrl ?? ""} placeholder="https://…" />
+          <p className="mt-1.5 text-xs text-muted">
+            Shown with the Things To Do and Safaris Marketplace mark on every PDF and proposal.
+          </p>
         </div>
         <div className="md:col-span-4">
           <label className="label">Address</label>

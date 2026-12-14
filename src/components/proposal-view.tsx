@@ -405,7 +405,7 @@ export function ProposalView({
             {[operator.address, operator.phone, operator.email, operator.website].filter(Boolean).join(" · ")}
           </p>
           <p className="mt-3">
-            {snapshot.reference} · Version {snapshot.version} · Prepared with Safari Atelier
+            {snapshot.reference} · Version {snapshot.version} · Prepared with Things To Do and Safaris Marketplace
           </p>
         </footer>
       </article>

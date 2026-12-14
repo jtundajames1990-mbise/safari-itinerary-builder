@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
     "/api/pdf/**/*": [
       "./node_modules/pdfkit/js/data/**/*",
       "./node_modules/pdfkit/js/standard-fonts/**/*",
+      "./public/brand/**/*",
     ],
   },
   experimental: {
