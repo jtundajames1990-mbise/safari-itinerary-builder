@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { FormMessage } from "@/components/ui";
 import { CURRENCIES, OTHER_AFRICAN_DESTINATIONS, TANZANIA_DESTINATIONS, TRAVEL_STYLES } from "@/lib/constants";
@@ -26,6 +26,55 @@ function durationLabel(start: string, end: string): string | null {
   return `${days} days · ${days - 1} nights`;
 }
 
+function validateStep(step: number, fd: FormData): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const text = (name: string) => String(fd.get(name) ?? "").trim();
+  if (step === 0) {
+    if (text("title").length < 2) errors.title = "Itinerary title is required.";
+    const email = text("clientEmail");
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.clientEmail = "Enter a valid client email.";
+  }
+  if (step === 1) {
+    const adults = Number(text("adults"));
+    if (!Number.isInteger(adults) || adults < 1 || adults > 60) errors.adults = "Adults must be between 1 and 60.";
+    const childrenRaw = text("children");
+    const children = childrenRaw === "" ? 0 : Number(childrenRaw);
+    if (!Number.isInteger(children) || children < 0 || children > 40) errors.children = "Children must be between 0 and 40.";
+    const startDate = text("startDate");
+    const endDate = text("endDate");
+    if (!startDate) errors.startDate = "Arrival date is required.";
+    if (!endDate) errors.endDate = "Departure date is required.";
+    else if (startDate && endDate < startDate) errors.endDate = "Departure date cannot be before arrival.";
+    if (text("country").length < 2) errors.country = "Destination country is required.";
+    if (Number.isInteger(children) && children > 0) {
+      const ages = text("childrenAges").split(",").map((s) => s.trim()).filter(Boolean);
+      if (ages.length !== children) errors.childrenAges = "Provide an age for each child (comma-separated).";
+      else if (ages.some((a) => !/^\d{1,2}$/.test(a) || Number(a) > 17)) errors.childrenAges = "Child ages must be 0–17.";
+    }
+  }
+  if (step === 2) {
+    const hero = text("heroImageUrl");
+    if (hero) {
+      try {
+        const parsed = new URL(hero);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("protocol");
+      } catch {
+        errors.heroImageUrl = "Enter a valid image URL (https://…).";
+      }
+    }
+  }
+  return errors;
+}
+
+function FieldError({ name, message }: { name: string; message?: string }) {
+  if (!message) return null;
+  return (
+    <p id={`${name}-error`} className="mt-1 text-xs font-medium text-red-700" role="alert">
+      {message}
+    </p>
+  );
+}
+
 export function CreateWizard({
   clients,
   defaultCurrency,
@@ -37,12 +86,53 @@ export function CreateWizard({
   const [step, setStep] = useState(0);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [clientError, setClientError] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const duration = durationLabel(start, end);
 
   const inputStyle = "input";
 
+  function goNext() {
+    if (!formRef.current) return;
+    const nextErrors = validateStep(step, new FormData(formRef.current));
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setClientError("Please complete the highlighted fields before continuing.");
+      return;
+    }
+    setClientError(null);
+    setStep((s) => Math.min(s + 1, STEPS.length - 1));
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    const fd = new FormData(event.currentTarget);
+    for (const index of STEPS.keys()) {
+      const stepErrors = validateStep(index, fd);
+      if (Object.keys(stepErrors).length > 0) {
+        event.preventDefault();
+        setErrors(stepErrors);
+        setStep(index);
+        setClientError("Please complete the highlighted fields before creating the itinerary.");
+        return;
+      }
+    }
+    setErrors({});
+    setClientError(null);
+  }
+
+  function clearError(event: FormEvent<HTMLFormElement>) {
+    const name = (event.target as HTMLElement).getAttribute("name");
+    if (!name || !(name in errors)) return;
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
+  }
+
   return (
-    <form action={formAction} className="space-y-6">
+    <form ref={formRef} action={formAction} onSubmit={handleSubmit} onInput={clearError} noValidate className="space-y-6">
       <ol className="flex items-center gap-2 text-xs font-medium text-muted">
         {STEPS.map((label, index) => (
           <li key={label} className="flex items-center gap-2">
@@ -80,8 +170,11 @@ export function CreateWizard({
                 name="title"
                 required
                 minLength={2}
+                aria-invalid={errors.title ? true : undefined}
+                aria-describedby={errors.title ? "title-error" : undefined}
                 placeholder="e.g. Seven Days Across the Northern Circuit"
               />
+              <FieldError name="title" message={errors.title} />
             </div>
             <div>
               <label className="label" htmlFor="clientId">
@@ -107,7 +200,16 @@ export function CreateWizard({
               <label className="label" htmlFor="clientEmail">
                 Client email
               </label>
-              <input className={inputStyle} id="clientEmail" name="clientEmail" type="email" placeholder="client@email.com" />
+              <input
+                className={inputStyle}
+                id="clientEmail"
+                name="clientEmail"
+                type="email"
+                aria-invalid={errors.clientEmail ? true : undefined}
+                aria-describedby={errors.clientEmail ? "clientEmail-error" : undefined}
+                placeholder="client@email.com"
+              />
+              <FieldError name="clientEmail" message={errors.clientEmail} />
             </div>
             <div>
               <label className="label" htmlFor="clientPhone">
@@ -142,20 +244,51 @@ export function CreateWizard({
               <label className="label" htmlFor="adults">
                 Adults *
               </label>
-              <input className={inputStyle} id="adults" name="adults" type="number" min={1} max={60} defaultValue={2} required />
+              <input
+                className={inputStyle}
+                id="adults"
+                name="adults"
+                type="number"
+                min={1}
+                max={60}
+                defaultValue={2}
+                required
+                aria-invalid={errors.adults ? true : undefined}
+                aria-describedby={errors.adults ? "adults-error" : undefined}
+              />
+              <FieldError name="adults" message={errors.adults} />
             </div>
             <div>
               <label className="label" htmlFor="children">
                 Children
               </label>
-              <input className={inputStyle} id="children" name="children" type="number" min={0} max={40} defaultValue={0} />
+              <input
+                className={inputStyle}
+                id="children"
+                name="children"
+                type="number"
+                min={0}
+                max={40}
+                defaultValue={0}
+                aria-invalid={errors.children ? true : undefined}
+                aria-describedby={errors.children ? "children-error" : undefined}
+              />
+              <FieldError name="children" message={errors.children} />
             </div>
             <div>
               <label className="label" htmlFor="childrenAges">
                 Children&apos;s ages
               </label>
-              <input className={inputStyle} id="childrenAges" name="childrenAges" placeholder="e.g. 6, 9" />
+              <input
+                className={inputStyle}
+                id="childrenAges"
+                name="childrenAges"
+                aria-invalid={errors.childrenAges ? true : undefined}
+                aria-describedby={errors.childrenAges ? "childrenAges-error" : undefined}
+                placeholder="e.g. 6, 9"
+              />
               <p className="hint">One age per child, comma-separated.</p>
+              <FieldError name="childrenAges" message={errors.childrenAges} />
             </div>
             <div>
               <label className="label" htmlFor="startDate">
@@ -169,7 +302,10 @@ export function CreateWizard({
                 required
                 value={start}
                 onChange={(e) => setStart(e.target.value)}
+                aria-invalid={errors.startDate ? true : undefined}
+                aria-describedby={errors.startDate ? "startDate-error" : undefined}
               />
+              <FieldError name="startDate" message={errors.startDate} />
             </div>
             <div>
               <label className="label" htmlFor="endDate">
@@ -183,7 +319,10 @@ export function CreateWizard({
                 required
                 value={end}
                 onChange={(e) => setEnd(e.target.value)}
+                aria-invalid={errors.endDate ? true : undefined}
+                aria-describedby={errors.endDate ? "endDate-error" : undefined}
               />
+              <FieldError name="endDate" message={errors.endDate} />
             </div>
             <div className="flex items-end">
               <div className="w-full rounded-lg border border-gold/30 bg-gold-pale/60 px-4 py-3 text-sm text-[#6B5328]">
@@ -194,7 +333,17 @@ export function CreateWizard({
               <label className="label" htmlFor="country">
                 Destination country *
               </label>
-              <input className={inputStyle} id="country" name="country" list="country-options" defaultValue="Tanzania" required />
+              <input
+                className={inputStyle}
+                id="country"
+                name="country"
+                list="country-options"
+                defaultValue="Tanzania"
+                required
+                aria-invalid={errors.country ? true : undefined}
+                aria-describedby={errors.country ? "country-error" : undefined}
+              />
+              <FieldError name="country" message={errors.country} />
               <datalist id="country-options">
                 {["Tanzania", "Kenya", "Uganda", "Rwanda", "South Africa", "Botswana", "Zimbabwe", "Namibia"].map((c) => (
                   <option key={c} value={c} />
@@ -271,8 +420,11 @@ export function CreateWizard({
                 id="heroImageUrl"
                 name="heroImageUrl"
                 type="url"
+                aria-invalid={errors.heroImageUrl ? true : undefined}
+                aria-describedby={errors.heroImageUrl ? "heroImageUrl-error" : undefined}
                 placeholder="https://… (used on the proposal cover and PDF)"
               />
+              <FieldError name="heroImageUrl" message={errors.heroImageUrl} />
             </div>
             <div className="md:col-span-3">
               <label className="label" htmlFor="internalNotes">
@@ -295,7 +447,7 @@ export function CreateWizard({
         </section>
       </div>
 
-      <FormMessage error={state.error} />
+      <FormMessage error={clientError ?? state.error} />
 
       <div className="flex items-center justify-between">
         <div>
@@ -310,7 +462,7 @@ export function CreateWizard({
           )}
         </div>
         {step < STEPS.length - 1 ? (
-          <button type="button" className="btn-primary" onClick={() => setStep((s) => Math.min(s + 1, STEPS.length - 1))}>
+          <button type="button" className="btn-primary" onClick={goNext}>
             Continue
           </button>
         ) : (
