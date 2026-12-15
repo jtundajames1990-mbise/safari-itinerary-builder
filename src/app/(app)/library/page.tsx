@@ -6,6 +6,9 @@ import { db } from "@/lib/db";
 import { EmptyState, PageHeader } from "@/components/ui";
 import { CATEGORY_LABELS, LIBRARY_CATEGORIES } from "@/lib/constants";
 import { formatMoney } from "@/lib/format";
+import { getPlanContext } from "@/lib/subscription/service";
+import { limitText } from "@/lib/subscription/pricing";
+import { AlertIcon } from "@/components/public/icons";
 import { toggleLibraryItem } from "./actions";
 import { CreateLibraryItemForm, LibraryItemEditor } from "./library-forms";
 
@@ -14,7 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function LibraryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ category?: string; q?: string }>;
+  searchParams: Promise<{ category?: string; q?: string; limit?: string }>;
 }) {
   const user = await requireUser();
   const params = await searchParams;
@@ -22,12 +25,22 @@ export default async function LibraryPage({
     ? params.category!
     : "";
   const q = (params.q ?? "").trim();
+  const limitMessage = (params.limit ?? "").trim();
 
-  const operator = await db.operator.findUniqueOrThrow({ where: { id: user.operatorId } });
+  const [operator, ctx] = await Promise.all([
+    db.operator.findUniqueOrThrow({ where: { id: user.operatorId } }),
+    getPlanContext(user.operatorId),
+  ]);
+  const listingLimit = ctx.limits.listingLimit;
+  const unlimited = listingLimit === null;
+  const used = ctx.usage.listings;
+  const atLimit = !unlimited && used >= listingLimit;
+  const pct = unlimited ? 0 : listingLimit === 0 ? 100 : Math.min(100, Math.round((used / listingLimit) * 100));
+  const legacy = ctx.limits.source === "legacy";
+  const planName = legacy ? "Legacy workspace" : ctx.plan?.name ?? "Starter";
 
   const where: Prisma.LibraryItemWhereInput = {
-    OR: [{ operatorId: user.operatorId }, { isPublic: true }],
-    active: true,
+    OR: [{ operatorId: user.operatorId }, { isPublic: true, active: true }],
   };
   if (category) where.category = category;
   if (q) where.name = { contains: q };
@@ -51,6 +64,53 @@ export default async function LibraryPage({
         title="Destination & activity library"
         description="Keep the destinations, activities, stays and transport you sell again and again. Pull any item into a day while building an itinerary."
       />
+
+      <div className="mb-6 rounded-2xl border border-line bg-white p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-charcoal">Service listing allowance</p>
+            <p className="text-xs text-muted">
+              {planName} · {legacy ? "plan limits are not applied" : unlimited ? "unlimited service listings" : `${limitText(listingLimit)} service listing${listingLimit === 1 ? "" : "s"}`} · hidden items still count
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <p className="tabular text-sm text-muted">
+              <span className={atLimit ? "font-semibold text-[#8A5A14]" : "font-semibold text-charcoal"}>{used}</span>
+              {unlimited ? " used · no plan limit" : ` of ${listingLimit} used`}
+            </p>
+            <Link href="/subscription/plans" className="btn-outline btn-sm">
+              {atLimit ? "Compare plans" : "View plans"}
+            </Link>
+          </div>
+        </div>
+        <div
+          className="usage-track mt-3"
+          role="progressbar"
+          aria-label="Service listings used"
+          aria-valuemin={0}
+          aria-valuemax={unlimited ? undefined : listingLimit ?? undefined}
+          aria-valuenow={unlimited ? undefined : Math.min(used, listingLimit ?? used)}
+          aria-valuetext={unlimited ? `${used} service listings, no plan limit` : `${used} of ${listingLimit} service listings used`}
+        >
+          <div className={atLimit ? "usage-fill-warn" : "usage-fill"} style={{ width: unlimited ? "12%" : `${Math.max(pct, used > 0 ? 6 : 0)}%` }} />
+        </div>
+        {limitMessage ? (
+          <div className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] leading-relaxed font-medium text-red-800" role="alert">
+            <AlertIcon className="mt-0.5 h-4 w-4 flex-none" />
+            <span>{limitMessage}</span>
+          </div>
+        ) : atLimit ? (
+          <div className="mt-3 flex flex-col gap-2 rounded-xl border border-[#C79A45]/40 bg-gold-pale/50 px-4 py-3 text-[13px] leading-relaxed text-[#5E4722] sm:flex-row sm:items-center sm:justify-between">
+            <p className="flex items-start gap-2">
+              <AlertIcon className="mt-0.5 h-4 w-4 flex-none" />
+              <span>You’ve reached your plan’s listing allowance. Hide a listing, delete one, or upgrade to add more.</span>
+            </p>
+            <Link href="/subscription/plans" className="btn-primary btn-sm flex-none">
+              Compare plans
+            </Link>
+          </div>
+        ) : null}
+      </div>
 
       <div className="mb-6">
         <CreateLibraryItemForm defaultCurrency={operator.currency} />

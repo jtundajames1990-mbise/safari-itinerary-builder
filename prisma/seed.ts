@@ -1,7 +1,55 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { PLAN_SEEDS } from "../src/lib/subscription/catalog";
 
 const prisma = new PrismaClient();
+
+/** Seeds the plan catalog once. Existing plan rows are never overwritten. */
+async function seedPlans() {
+  for (const seed of PLAN_SEEDS) {
+    await prisma.plan.upsert({
+      where: { id: seed.id },
+      update: {},
+      create: {
+        id: seed.id,
+        name: seed.name,
+        tagline: seed.tagline,
+        description: seed.description,
+        audience: seed.audience,
+        currency: seed.currency,
+        monthlyPriceCents: seed.monthlyPriceCents,
+        annualPriceCents: seed.annualPriceCents,
+        free: seed.free,
+        customPricing: seed.customPricing,
+        recommended: seed.recommended,
+        sortOrder: seed.sortOrder,
+        active: true,
+        listingLimit: seed.listingLimit,
+        staffLimit: seed.staffLimit,
+        featuredPlacements: seed.featuredPlacements,
+        analyticsLevel: seed.analyticsLevel,
+        supportLevel: seed.supportLevel,
+        entitlementsJson: JSON.stringify(seed.entitlements),
+        featuresJson: JSON.stringify(seed.features),
+        categoryFeaturesJson: JSON.stringify(seed.categoryFeatures),
+        excludedJson: JSON.stringify(seed.excluded),
+      },
+    });
+    for (const [category, price] of Object.entries(seed.categoryPrices)) {
+      if (!price) continue;
+      await prisma.planCategory.upsert({
+        where: { planId_category: { planId: seed.id, category } },
+        update: {},
+        create: {
+          planId: seed.id,
+          category,
+          monthlyPriceCents: price.monthlyPriceCents,
+          annualPriceCents: price.annualPriceCents,
+        },
+      });
+    }
+  }
+}
 
 const publicLibrary = [
   {
@@ -139,6 +187,7 @@ const publicLibrary = [
 ];
 
 async function main() {
+  await seedPlans();
   const passwordHash = await bcrypt.hash("safari1234", 12);
 
   const operator = await prisma.operator.upsert({
@@ -219,6 +268,7 @@ async function main() {
   console.log("Operator: Serengeti Trails Co. (serengeti-trails)");
   console.log("Login: demo@serengeti-trails.co / safari1234");
   console.log(`Public library items: ${publicLibrary.length}`);
+  console.log(`Subscription plans: ${await prisma.plan.count()} (catalogue seeded, existing rows untouched)`);
 }
 
 main()

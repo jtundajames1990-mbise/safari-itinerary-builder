@@ -5,6 +5,7 @@
 @layer base {
   html {
     @apply bg-ivory text-charcoal antialiased;
+    scroll-behavior: smooth;
   }
   body {
     @apply font-sans;
@@ -18,6 +19,26 @@
   ::selection {
     background: #d8c29a;
     color: #26231e;
+  }
+  :focus-visible {
+    outline: 2px solid #b08d57;
+    outline-offset: 2px;
+  }
+  section[id],
+  div[id] {
+    scroll-margin-top: 92px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 
@@ -55,11 +76,52 @@
   .btn-sm {
     @apply px-3 py-1.5 text-xs;
   }
+  .btn-lg {
+    @apply btn px-6 py-3 text-[15px];
+  }
+  /* Gold surface with deep-forest ink — passes WCAG AA on both rest and hover states. */
+  .btn-gold-ink {
+    @apply btn bg-gold font-semibold text-forest-deep hover:bg-gold-soft;
+  }
+  .btn-outline-ivory {
+    @apply btn border border-ivory/30 text-ivory hover:border-gold-soft hover:text-gold-soft;
+  }
   .chip {
     @apply inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium;
   }
   .eyebrow {
     @apply text-[11px] font-semibold uppercase tracking-luxe text-gold;
+  }
+  /* Bronze eyebrow for light backgrounds (the gold eyebrow fails contrast on ivory). */
+  .eyebrow-ink {
+    @apply text-[11px] font-semibold uppercase tracking-luxe text-[#7A5E33];
+  }
+  .link-quiet {
+    @apply text-forest underline decoration-forest/30 underline-offset-4 hover:decoration-forest;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  .fade-swap {
+    animation: fadeSwap 200ms ease-out;
+  }
+  .faq-item summary {
+    list-style: none;
+  }
+  .faq-item summary::-webkit-details-marker {
+    display: none;
+  }
+  .faq-item[open] .faq-chevron {
+    transform: rotate(180deg);
+  }
+  .usage-track {
+    @apply h-1.5 w-full overflow-hidden rounded-full bg-sand;
+  }
+  .usage-fill {
+    @apply h-full rounded-full bg-forest transition-[width] duration-500;
+  }
+  .usage-fill-warn {
+    @apply h-full rounded-full bg-[#A26A1E] transition-[width] duration-500;
   }
   .table-base {
     @apply w-full border-collapse text-sm;
@@ -72,6 +134,17 @@
   }
   .table-base tr:last-child td {
     @apply border-b-0;
+  }
+}
+
+@keyframes fadeSwap {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 

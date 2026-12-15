@@ -1,11 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
 import { formBool, formNum, formOptNum, formOptStr, formStr } from "@/lib/validation";
 import { CURRENCIES, LIBRARY_CATEGORIES } from "@/lib/constants";
+import { checkListingAllowance } from "@/lib/subscription/service";
 
 export interface LibraryState {
   error?: string;
@@ -22,6 +24,9 @@ export async function createLibraryItem(_prev: LibraryState, formData: FormData)
   }
   const currency = formOptStr(formData, "currency");
   if (currency && !(currency in CURRENCIES)) return { error: "Unsupported currency." };
+
+  const allowance = await checkListingAllowance(user.operatorId, "create");
+  if (!allowance.ok) return { error: allowance.error };
 
   const item = await db.libraryItem.create({
     data: {
@@ -71,6 +76,12 @@ export async function updateLibraryItem(
   const currency = formOptStr(formData, "currency");
   if (currency && !(currency in CURRENCIES)) return { error: "Unsupported currency." };
 
+  const nextActive = formBool(formData, "active");
+  if (!item.active && nextActive) {
+    const allowance = await checkListingAllowance(user.operatorId, "activate");
+    if (!allowance.ok) return { error: allowance.error };
+  }
+
   await db.libraryItem.update({
     where: { id: itemId },
     data: {
@@ -86,7 +97,7 @@ export async function updateLibraryItem(
       supplierContact: formOptStr(formData, "supplierContact"),
       inclusions: formOptStr(formData, "inclusions"),
       notes: formOptStr(formData, "notes"),
-      active: formBool(formData, "active"),
+      active: nextActive,
     },
   });
   await logAudit({
@@ -104,6 +115,10 @@ export async function toggleLibraryItem(itemId: string): Promise<void> {
   const user = await requireUser();
   const item = await db.libraryItem.findFirst({ where: { id: itemId, operatorId: user.operatorId } });
   if (!item) return;
+  if (!item.active) {
+    const allowance = await checkListingAllowance(user.operatorId, "activate");
+    if (!allowance.ok) redirect(`/library?limit=${encodeURIComponent(allowance.error)}`);
+  }
   await db.libraryItem.update({ where: { id: itemId }, data: { active: !item.active } });
   revalidatePath("/library");
 }

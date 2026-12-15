@@ -49,8 +49,15 @@ If you prefer a completely clean local database: `npx prisma migrate reset --for
 | `GOOGLE_MAPS_API_KEY` | No | Optional. The settings page only shows whether it is configured (never its value). Without it the Route tab works in manual mode with a clear notice. |
 | `SMTP_URL`, `EMAIL_FROM` | No | Optional email transport. When unset, outbound messages are written to the server log as `[email:pending-transport]` — nothing is actually delivered. |
 | `STRIPE_SECRET_KEY` | No | Optional payment gateway placeholder. Manual payment ledger works fully without it. |
+| `ADMIN_EMAILS` | No | Comma-separated emails granted access to `/admin` (platform admin: verify bank transfers, review business verification, handle enquiries). Users with role `ADMIN` or `PLATFORM_ADMIN` are also allowed. Without this, only those roles can open `/admin`. |
+| `SUPPORT_EMAIL`, `SUPPORT_PHONE`, `SUPPORT_HOURS` | No | Partner-facing support details shown on checkout, confirmation, help, subscription pages and invoice footers. Generic copy is shown when unset. |
+| `SUBSCRIPTION_TAX_RATE_PCT`, `SUBSCRIPTION_TAX_LABEL` | No | Optional tax applied at subscription checkout (e.g. `18` and `VAT`). `0` or unset = no tax line. |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | No | Subscription card payments via Stripe Checkout. The card option is only offered when `STRIPE_SECRET_KEY` is set. Register the webhook endpoint `POST /api/subscription/webhook/stripe` in Stripe and store its signing secret in `STRIPE_WEBHOOK_SECRET`; orders only become paid after the signed webhook confirms payment. |
+| `SUBSCRIPTION_BANK_TRANSFER_ENABLED`, `SUBSCRIPTION_BANK_NAME`, `SUBSCRIPTION_BANK_ACCOUNT_NAME`, `SUBSCRIPTION_BANK_ACCOUNT_NUMBER`, `SUBSCRIPTION_BANK_SWIFT`, `SUBSCRIPTION_BANK_BRANCH`, `SUBSCRIPTION_BANK_INSTRUCTIONS` | No | Manual bank transfer. Shown at checkout only when `SUBSCRIPTION_BANK_TRANSFER_ENABLED="true"` **and** bank name, account name and account number are set. Transfers stay "awaiting verification" until a platform admin confirms receipt in `/admin/payments`. |
 
-No `.env` secret is ever rendered into the UI or returned by an API. The Settings page reads only boolean presence checks for optional integrations.
+No `.env` secret is ever rendered into the UI or returned by an API. The Settings page reads only boolean presence checks for optional integrations. Never show payment methods that are not configured: if neither Stripe nor bank transfer is configured, checkout explains that no payment method is available and the order cannot be paid.
+
+Local evaluation note: the git-ignored local `.env` used during QA contains clearly labelled **Test Bank** placeholder values and a demo admin email (`demo@serengeti-trails.co`). Replace them with real details before offering bank transfer or going live.
 
 ---
 
@@ -115,15 +122,63 @@ No `.env` secret is ever rendered into the UI or returned by an API. The Setting
 - `notify()` upserts notifications with a `dedupeKey` (e.g. booking confirmed, client accepted/declined/requested changes, proposal issued/revoked).
 - Proposal email dispatch is recorded in the log via `[email:pending-transport]` when no SMTP transport is configured.
 
+### Partner subscriptions, public pricing and billing
+
+#### Public pricing page (`/pricing`)
+- Hero eyebrow **FOR TOURISM PROFESSIONALS**, headline **Grow Your Tourism Business with Things To Do and Safaris.**, primary CTA **Become a Partner** (→ `/onboarding`), secondary **Compare Plans** (→ `#compare`).
+- Plan cards for Starter, Professional, Business Growth (recommended — restrained gold accent) and Enterprise, all driven from one pricing source (`src/lib/subscription/plans.ts` + `pricing.ts`): monthly/annual toggle with annual savings, limits (listings, staff, featured placements), included/excluded items and category-specific features from the database `Plan` / `PlanCategory` rows.
+- Category switcher (Tour operator, Guide, Photographer, Vehicle provider, Accommodation provider, Experience organizer) shows shared vs category-specific features. Nothing promises bookings or revenue and no provider counts, booking volumes or testimonials are invented.
+- Feature comparison table with a readable mobile alternative (icon + text, not colour alone); **How it works** in 5 steps; **FAQ** with exactly 8 questions; closing headline **Your Next Chapter in Tourism Starts Here.** with CTA **Create Your Professional Account** and link **Contact Our Team**; footer links to pricing, partner registration, verification policy, help centre, terms, privacy, refund policy and contact details.
+
+#### Registration and onboarding wizard (`/onboarding`; `/register` redirects here)
+- Multi-step wizard with progress indicator: 1) account creation (company, name, email, phone, password) → 2) provider category → 3) business profile with inline validation (public business profile preview) → 4) verification documents (drag-and-drop or choose files; required-document validation; per-file upload status and retry after failed uploads) → 5) preview of the public profile → 6) plan selection (category-aware, monthly/annual) → 7) order review with terms acceptance and order summary before payment.
+- Draft progress is saved in `localStorage` so a refresh does not lose the application; the step persists server-side where an operator already exists. Submitting creates a `SubscriptionOrder` and redirects to `/checkout/[orderId]`.
+- Accounts created here are onboarded workspaces: until their first order is paid they receive **Starter allowances** (3 listings, 1 staff account) rather than legacy unlimited access.
+
+#### Checkout (`/checkout/[orderId]`)
+- Shows the selected plan, billing period, itemised subtotal / discount / tax / total, billing contact form (name, company, email, phone, address, country, tax id), the available payment methods (only those actually configured) and explicit terms / renewal wording (prepaid, no auto-renewal).
+- Server actions: `saveOrderBilling`, `startCheckout` (Stripe Checkout session when configured), `submitBankReference`, `reopenOrder` for failed orders. Prices are recalculated server-side when the order is created; orders expire after 72 hours pending (`ORDER_PENDING_TTL_HOURS`) and awaiting verification after 14 days (`ORDER_AWAITING_TTL_DAYS`).
+- States: pending bank transfer ("awaiting payment"), awaiting verification ("verification in progress" with bank details, copy buttons and reference submission), paid confirmation (`/checkout/[orderId]/confirmation` with next steps, invoice/receipt download), failed (reason shown, recorded time, **Try payment again** recovery which reopens the order with billing details preserved), cancelled and expired. Stripe return route: `/checkout/[orderId]/return`.
+- **No payment is ever shown as successful until the backend verifies it**: bank transfers are confirmed only by a platform admin; card payments only by the signed Stripe webhook. No gateway logos or unconfigured methods are displayed.
+
+#### Partner subscription dashboard (`/subscription`, `/subscription/plans`, `/subscription/verification`)
+- Current plan, status chip, renewal/expiry date, billing period and prepaid price; **Change plan** / **Compare plans**; cancellation at period end (`Cancel plan` → **Cancels at period end**, reversible with **Keep my plan**).
+- Explicit warning banners for **expiring soon** (≤7 days, days left), **cancelling**, **expired**, **suspended** (with admin reason) and **cancelled** subscriptions, plus open-order reminders.
+- Usage & allowances: service listings (used vs limit, active count, progress bar), staff accounts and featured placements; over-limit states after expiry/suspension show Starter allowances in effect.
+- Trust & verification summary, quick links (add a service, build an itinerary, review enquiries, manage team) and useful empty states.
+- Billing history lists every order with status, plan, period, amount, invoice number and **Receipt (PDF)** for paid orders; receipts also downloadable from `/api/subscription/invoices/[id]/pdf` (session-scoped; platform admins may also download; unpaid invoices return 409).
+- `/subscription/plans` lists Starter / Professional / Business Growth / Enterprise for the partner's category with current-plan badge and links into `/onboarding?plan=…` (renew/change), Enterprise → `/contact?plan=Enterprise`.
+- `/subscription/verification` lets a partner upload or replace verification documents (stored privately in the database as `Upload` bytes — never exposed publicly), see per-document status and submit for review; reviewer notes are shown when rejected.
+
+#### Allowances and enforcement (`src/lib/subscription/service.ts`)
+- `getPlanContext()` resolves the effective subscription state and limits: active/expiring/cancelling plan → plan limits; expired/cancelled/suspended → Starter limits (3 listings, 1 staff, 0 featured); onboarded workspace without paid plan → Starter limits; legacy pre-subscription workspaces without an onboarding profile keep unlimited access.
+- `checkListingAllowance()` blocks creating a listing or re-activating a hidden one beyond the plan limit (`createLibraryItem`, `updateLibraryItem`, `toggleLibraryItem`); hidden items still count. `checkStaffAllowance()` blocks adding team members beyond the staff limit (`addStaffAction`). Both return clear upgrade messages pointing to `/subscription/plans`.
+- The library page shows a listing-allowance banner (used / limit / at-limit notice); the team page shows a staff-allowance card and replaces the add form with an "All staff seats are in use" notice at the limit. The workspace owner can never be removed.
+
+#### Team accounts (`/team`)
+- Lists everyone with access (Owner chip, You chip, join date); owner can add staff (name, work email, temporary password ≥8 chars) and remove members except themselves or the workspace owner (`addStaffAction`, `removeStaffAction`, audited). Sessions of removed users are rejected on the next page load (a stale cookie no longer causes a redirect loop).
+
+#### Platform admin (`/admin` → `/admin/payments`, `/admin/verifications`, `/admin/enquiries`)
+- Access controlled by `ADMIN_EMAILS` or role `ADMIN`/`PLATFORM_ADMIN`; non-admins get `404`. Sidebar shows a **Platform** section for admins.
+- **Payments & subscriptions**: filter orders by status, see full billing contact/details, payment reference, amounts and invoice state; **Confirm payment received** (verifies the bank transfer and activates the plan in one transaction) or **Mark as failed** with a partner-visible reason; suspend/restore subscriptions with a reason; subscriptions list with effective status and period end.
+- **Business verifications**: pending submissions with operator details, submitted documents (view links) and reviewer note; **Approve verification** or **Reject with note** (note required ≥5 chars on reject); reviewed history.
+- **Partner enquiries**: messages sent from `/contact` (Enterprise interest, partnerships, support), with open/handled counts and **Mark as handled** / **Reopen enquiry**.
+
+#### Payments, invoices and webhooks
+- `markOrderPaid()` runs in a transaction: order → PAID, invoice created/updated to PAID, entitlement applied (creates/extends `Subscription`), partner notification, audit log. Renewal of the same plan adds the new period to the current period end; a different plan or billing cycle starts a fresh period (unused time is not prorated — stated on the plans page).
+- Invoice/receipt PDF (branded, `@react-pdf/renderer`, Node runtime): `/api/subscription/invoices/[id]/pdf`.
+- Stripe webhook: `POST /api/subscription/webhook/stripe` verifies the signature with `STRIPE_WEBHOOK_SECRET` and marks the matching order paid only after `checkout.session.completed` with `payment_status = paid`.
+- Server-side tests cover pricing/quote maths, dates (expiry/effective status), validation and catalogue consistency.
+
 ---
 
 ## 4. Database and migrations
 
-- Schema: `prisma/schema.prisma` (SQLite provider; enums and JSON stored as validated strings/text).
-- Committed migration: `prisma/migrations/20261214101340_init/migration.sql`.
-- Models: `Operator`, `User`, `Client`, `Itinerary`, `ItineraryDay`, `DayActivity`, `CostItem`, `Supplier`, `LibraryItem`, `Template`, `Proposal`, `ProposalShareToken`, `ClientFeedback`, `Booking`, `Payment`, `Document`, `AuditLog`, `Notification`.
-- `prisma/seed.ts` upserts the demo operator `Serengeti Trails Co.` (USD, 20% default markup, 30% deposit, 0% tax) and the demo user, and recreates 16 public marketplace library items (5 destinations, 5 activities, 3 representative accommodation entries, 4x4 Land Cruiser, English-speaking driver-guide, sundowner experience). It does not create fake itineraries or statistics.
-- For a hosted production database, switch the datasource provider to PostgreSQL, point `DATABASE_URL` at it, regenerate the initial migration, and run `npm run db:deploy`.
+- Schema: `prisma/schema.prisma` (SQLite provider; enums and JSON stored as validated strings/text). A matching PostgreSQL schema lives in `prisma/postgres/schema.prisma`.
+- Committed migrations: `prisma/migrations/20261214101340_init/migration.sql` (workspace core) and `prisma/migrations/20261215030000_subscriptions/migration.sql` (subscriptions & partner onboarding); PostgreSQL equivalents under `prisma/postgres/migrations/`.
+- Models: `Operator`, `User`, `Client`, `Itinerary`, `ItineraryDay`, `DayActivity`, `CostItem`, `Supplier`, `LibraryItem`, `Template`, `Proposal`, `ProposalShareToken`, `ClientFeedback`, `Booking`, `Payment`, `Document`, `AuditLog`, `Notification`, plus subscription models `Plan`, `PlanCategory`, `PartnerProfile`, `VerificationDocument`, `Upload`, `Subscription`, `SubscriptionOrder`, `SubscriptionInvoice`, `PlatformEnquiry`.
+- `prisma/seed.ts` upserts the demo operator `Serengeti Trails Co.` (USD, 20% default markup, 30% deposit, 0% tax) and the demo user, recreates 16 public marketplace library items (5 destinations, 5 activities, 3 representative accommodation entries, 4x4 Land Cruiser, English-speaking driver-guide, sundowner experience), and upserts the four subscription plans + eight category overrides from `PLAN_SEEDS` (existing plan rows are left untouched). It does not create fake itineraries, subscriptions, orders or statistics.
+- For a hosted production database, switch the datasource provider to PostgreSQL, point `DATABASE_URL` at it, regenerate the initial migration, and run `npm run db:deploy`. Both subscription migrations are already mirrored in `prisma/postgres/migrations/` and are applied automatically on Vercel by `scripts/deploy-db.mjs`.
 
 ---
 
@@ -132,15 +187,21 @@ No `.env` secret is ever rendered into the UI or returned by an API. The Setting
 | Area | Paths |
 | --- | --- |
 | Config | `package.json`, `tsconfig.json`, `next.config.ts`, `tailwind.config.ts`, `postcss.config.mjs`, `eslint.config.mjs`, `vitest.config.ts`, `.env.example` |
-| Prisma | `prisma/schema.prisma`, `prisma/migrations/20261214101340_init/`, `prisma/seed.ts` |
+| Prisma | `prisma/schema.prisma`, `prisma/migrations/20261214101340_init/`, `prisma/migrations/20261215030000_subscriptions/`, `prisma/postgres/schema.prisma`, `prisma/postgres/migrations/20261215030000_subscriptions/`, `prisma/seed.ts` |
 | Domain libs | `src/lib/constants.ts`, `dates.ts`, `pricing.ts`, `itinerary-pricing.ts`, `workflow.ts`, `tokens.ts`, `rbac.ts`, `auth.ts`, `db.ts`, `audit.ts`, `notify.ts`, `rate-limit.ts`, `validation.ts`, `format.ts`, `proposal.ts`, `payments.ts`, `templates.ts` |
-| Tests | `src/lib/__tests__/pricing.test.ts` (21), `workflow.test.ts` (6), `tokens.test.ts` (5), `dates.test.ts` (5), `rbac.test.ts` (3) |
+| Subscription libs | `src/lib/subscription/catalog.ts`, `content.ts`, `plans.ts`, `pricing.ts`, `config.ts`, `dates.ts`, `service.ts`, `validation.ts`, `uploads.ts`, `stripe.ts`, `invoice-pdf.tsx` |
+| Tests | `src/lib/__tests__/pricing.test.ts` (21), `workflow.test.ts` (6), `tokens.test.ts` (5), `dates.test.ts` (5), `rbac.test.ts` (3); `src/lib/subscription/__tests__/pricing.test.ts` (14), `domain.test.ts` (24) |
 | App shell/auth | `src/app/layout.tsx`, `src/app/page.tsx`, `src/app/globals.css`, `src/app/(auth)/actions.ts`, `layout.tsx`, `login/page.tsx`, `register/page.tsx`, `src/components/auth-form.tsx` |
 | Operator workspace | `src/app/(app)/layout.tsx`, `actions.ts`, `dashboard/page.tsx`, `itineraries/page.tsx`, `itineraries/new/{page,wizard,actions}.tsx`, `itineraries/[id]/{page,actions}.ts`, `clients/`, `library/`, `templates/`, `bookings/`, `settings/`, `src/components/sidebar.tsx`, `ui.tsx` |
 | Builder UI | `src/components/builder/{overview-form,days-tab,route-tab,pricing-tab,terms-form,proposal-tab}.tsx`, `types.ts` |
 | Proposal & public | `src/components/proposal-view.tsx`, `src/app/preview/[id]/page.tsx`, `src/app/p/[token]/{page,actions,public-actions}.tsx` |
 | PDFs | `src/components/pdf/document.tsx`, `src/app/api/pdf/[docType]/[itineraryId]/route.ts`, `src/app/api/pdf/public/[token]/[docType]/route.ts` |
 | Marketplace brand & QR verification | `src/lib/brand.ts`, `src/lib/verify.ts`, `public/brand/things-to-do-and-safaris.{svg,png}`, `src/app/verify/[itineraryId]/page.tsx` |
+| Subscription & pricing | `src/app/pricing/page.tsx`, `src/components/public/pricing-experience.tsx`, `src/components/public/{public-shell,icons,contact-form,legal-page}.tsx`, `src/app/contact/{page,actions}.tsx` |
+| Onboarding & checkout | `src/app/onboarding/{page,wizard,actions}.tsx`, `src/app/checkout/actions.ts`, `src/app/checkout/[orderId]/{page,checkout-client,summary,order-recovery,bank-instructions}.tsx`, `src/app/checkout/[orderId]/confirmation/page.tsx`, `src/app/checkout/[orderId]/return/page.tsx` |
+| Partner subscription UI | `src/app/(app)/subscription/{page,actions,manage-buttons}.tsx`, `src/app/(app)/subscription/plans/page.tsx`, `src/app/(app)/subscription/verification/{page,client}.tsx`, `src/app/(app)/team/{page,client,actions}.tsx` |
+| Platform admin & APIs | `src/app/admin/{layout,nav,page,actions,client}.tsx`, `src/app/admin/{payments,verifications,enquiries}/page.tsx`, `src/app/api/subscription/invoices/[id]/pdf/route.ts`, `src/app/api/subscription/webhook/stripe/route.ts`, `src/app/api/partner/uploads/`, `src/app/api/uploads/[id]/route.ts` |
+| Policy & help pages | `src/app/policies/{verification,terms,privacy,refund}/page.tsx`, `src/app/help/page.tsx` |
 
 ---
 
@@ -150,8 +211,8 @@ No `.env` secret is ever rendered into the UI or returned by an API. The Setting
 | --- | --- |
 | `npm run typecheck` | Pass (strict, no errors) |
 | `npm run lint` | Pass (0 errors, 0 warnings; generated `next-env.d.ts` ignored) |
-| `npm test` | 5 files, 40 tests passed |
-| `npm run build` | Pass; all routes compiled |
+| `npm test` | 7 files, 78 tests passed (workspace + subscription pricing/domain) |
+| `npm run build` | Pass; all routes compiled (including `/pricing`, `/onboarding`, `/checkout/*`, `/subscription/*`, `/team`, `/admin/*`, invoice PDF and Stripe webhook) |
 | Browser smoke test (demo operator) | Login, dashboard, library, templates, bookings, settings all render; full happy path completed (see below) |
 | Tenant isolation | Second workspace "Kilima Journeys" registered via UI: dashboard empty state, zero itineraries/clients/bookings/templates; demo itinerary and booking URLs return 404; operator PDF without session returns 401. Scratch workspace removed afterwards. |
 | PDF endpoints (demo operator) | All five types returned `200 application/pdf`; unknown itinerary `404`; unauthenticated `401`; invalid public token `404` |
@@ -164,13 +225,31 @@ Happy path exercised end-to-end in the in-app browser + HTTP checks:
 4. Saved the trip as a template and created a new itinerary from it (`SAF-2026-MDYHG`, 7 days, $5,928 carried over).
 5. Dashboard live stats matched the database (2 itineraries, 1 draft, 1 proposal sent, 1 client-approved, 1 confirmed, quoted revenue $5,928, conversion 100%).
 
+Subscription QA (run in the in-app browser via DOM/script inspection — screenshots were unavailable in this environment because the native browser viewport was hidden; 0 console errors/warnings on the pricing page):
+
+- **Public pricing**: hero, CTAs, 4 plan cards, Monthly/Annual toggle updating prices in place (Professional $29 → $290; Business Growth $79 → $790), category switch changing category-specific features, comparison table, 8 FAQs, closing CTA and footer links all verified; no horizontal overflow.
+- **Onboarding**: step 1 account creation; step 2 category (Guide); step 3 inline validation + save; step 4 missing-document validation, two PNG uploads shown as Uploaded, submit → *Under review*; step 5 profile preview; step 6 category-aware plans ($19 / $49 / Starter free / Enterprise custom); step 7 terms-required error, order created (`ORD-2026-567176`) → checkout.
+- **Checkout**: only configured method (Bank transfer) shown; defaults prefilled; terms-required error; billing saved (name, email, phone, address, tax id); order moved to Awaiting verification; bank instructions with copy buttons; transfer reference `BT-REF-778899` saved; dashboard showed pending-order reminder; server-side `billingPhone` Prisma validation error found and fixed in `saveOrderBilling`.
+- **Admin verification & activation**: `/admin/payments` confirmed the transfer → order **Paid**, invoice `INV-2026-000001` **PAID**, subscription **Active until 15 Jan 2027**; receipt PDF returned `200 application/pdf` (`%PDF-1.3`, 6,525 bytes, `inline; filename="INV-2026-000001.pdf"`); `/admin/verifications` short reject note blocked ("Add a short note…"), approval recorded → partner page shows **Verified** and documents listed; `/admin/enquiries` empty state, enquiry from `/contact` shown, **Mark as handled** → **Reopen enquiry** toggled correctly.
+- **Failure recovery**: admin marked the order failed with a reason; partner checkout showed the failure state and reason, **Try payment again** reopened the order with billing preserved; re-submitting returned it to Awaiting verification.
+- **Partner dashboard states**: Professional active (3 of 15 listings, 1 of 3 staff, 2 featured), **Cancel plan** → "Cancels at period end" banner → **Keep my plan** restored Active; admin suspend showed the reason banner + Starter allowances, **Restore subscription** returned it to Active; period end pushed to +3 days showed the "expires in 3 days" warning and "Expiring soon" chip; period end in the past showed the "expired" error banner + Starter allowances. Fixed during QA: suspended card label now says "Paid through" instead of "Ended on"; legacy workspaces no longer labelled as "Starter plan" on Team/Library; removed-user redirect loop fixed on `/login`.
+- **Team & limits**: add-staff validation (short password) shows an alert and now preserves typed values; adding a staff account on Professional moved usage to 2 of 3; removing them returned to 1 of 3; owner/self have no remove control. Starter limits were confirmed earlier: 4th library item rejected with the upgrade message, add-staff form replaced by "All staff seats are in use". After upgrading, a 4th library item was accepted ("4 of 15 used").
+- **Cleanup**: QA operator, user, profile, uploads, documents, subscription, order, invoice, library items, notifications, audit rows and test enquiry were deleted; database is back to baseline (1 operator, 1 user, 4 plans, 8 plan categories, 16 public library items, 2 itineraries, 1 booking, 1 payment, 3 notifications, 16 audit logs, 0 subscriptions/orders/invoices/enquiries). Demo (legacy) workspace pages and admin empty states re-verified after cleanup.
+
 ---
 
 ## 7. Known limitations and integration status
 
 - **Maps / routing**: no external mapping provider is wired. The Route tab works with manual distance and duration fields plus an itinerary-order overview, and shows a clear notice when `GOOGLE_MAPS_API_KEY` is absent.
 - **Email delivery**: no SMTP transport is implemented. Notifications are stored in-app and proposal/booking messages are logged with `[email:pending-transport]`; operators share links manually via the one-time link + `Copy`.
-- **Payments**: manual ledger only (record due payments, mark paid). Stripe is a placeholder integration indicator; no card charging occurs.
+- **Payments**: manual ledger only (record due payments, mark paid). Stripe is a placeholder integration indicator; no card charging occurs for itinerary bookings. Subscription card payments are wired to Stripe Checkout, but **no Stripe keys are configured by default** — until `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are set (and the webhook endpoint is registered), only bank transfer is offered, and only while bank transfer env vars are complete. The Stripe webhook path could not be exercised end-to-end during QA because no Stripe account/keys were available; its signature verification and paid-order path are implemented but unverified against live Stripe.
+- **Subscriptions configuration still required before production**: set `ADMIN_EMAILS` to the real platform admin address(es); replace the local **Test Bank** placeholder values in `.env` with the real bank account details (or disable bank transfer); set `SUPPORT_EMAIL` / `SUPPORT_PHONE` / `SUPPORT_HOURS`; decide whether `SUBSCRIPTION_TAX_RATE_PCT` / `SUBSCRIPTION_TAX_LABEL` apply. Without an admin email, bank-transfer orders can never be confirmed.
+- **Verification uploads**: documents are stored as `Bytes` in the `Upload` table and served only to the owning operator or platform admins via `/api/uploads/[id]` / `/api/partner/uploads`. This is functionally complete for local/SQLite and works on Postgres, but for large volumes move uploads to object storage. There is no external KYC/identity provider integration — verification is a manual admin review.
+- **Subscription policy pages**: `/policies/terms`, `/policies/privacy`, `/policies/refund` and `/policies/verification` contain clearly structured template wording drafted for this project; have them reviewed by counsel and replace placeholders before launch.
+- **Plan changes and renewals**: renewing the same plan/billing cycle extends from the current period end; changing plan or cycle starts a fresh period and does **not** prorate unused time (stated on `/subscription/plans`). There is no automatic renewal or dunning — subscriptions are prepaid and do not auto-renew by design.
+- **Dev servers / environment**: `npm start` on this machine picks up `.env.production.local` (PostgreSQL URL + `[SENSITIVE]` values) so it cannot run against the local SQLite database; use `npm run dev` for local work. An older dev server on port 3000 may still be running with a stale environment from before subscription env vars were added.
+- **Responsive visual QA**: layout was verified via DOM inspection and responsive class review; pixel-level screenshots could not be captured in this environment. Recommend a quick visual pass in a normal browser at mobile/tablet/desktop widths.
+- **Email**: transactional subscription notifications (payment verified, failed, suspended, verification result) are stored in-app via `notify()`; no SMTP delivery is implemented yet.
 - **Per-person cost bases**: `PER_PERSON` / `PER_ADULT` / `PER_CHILD` count travellers once, not per day; use `CUSTOM` with explicit quantity for person-day fees such as park fees. This is intentional and unit-tested.
 - **Library seed content**: accommodation, vehicle and guide entries are clearly named representative placeholders with no prices, availability or invented supplier claims. Operators should curate their own items.
 - **Legal and policy text**: never generated. Empty policy fields are omitted from proposals and PDFs; operators supply their own authorised terms.
@@ -311,6 +390,54 @@ All button names below match the exact labels in the interface.
 2. Review live cards for total itineraries, proposals sent, client-approved count, confirmed bookings, quoted revenue, pending payments and conversion. Cards link through to the relevant itineraries, bookings and quick actions (**Create itinerary**, **Create quotation**, **Manage clients**, **Manage templates**).
 3. To sign out: click **Sign out** at the bottom of the left sidebar (or **Menu** → **Sign out** on mobile).
 
+### P. View pricing and register as a partner
+
+1. Open `http://localhost:3000/pricing` while signed out.
+2. Switch **Monthly** / **Annual** to see prepaid pricing and savings, and pick your provider category in the category switcher to see category-specific features.
+3. Click **Become a Partner** (or **Create Your Professional Account** at the bottom) to open `/onboarding`.
+4. Step 1 — fill the company, your name, **Email**, **Phone** and **Password**, then click **Create account & continue**.
+5. Step 2 — choose your provider category (e.g. **Guide**) and click **Continue**.
+6. Step 3 — complete your business profile (**Business or trading name**, **Headline**, **About your business**, **Town or city**, **Region**, **Languages**, **Website**, optional **Logo** / **Cover image**) and click **Save & continue**.
+7. Step 4 — upload each required verification document in its dropzone (drag & drop or choose a file), then click **Submit for review** (or **Finish verification later**). You can continue while documents are *Under review*; if a file fails, choose it again.
+8. Step 5 — review your public profile preview and continue to plans.
+9. Step 6 — choose your plan (Starter is free; paid plans create an order; Enterprise opens **Talk to our team**), then click **Review order**.
+10. Step 7 — review the order summary, tick **I agree to the Terms of Service and Refund Policy**, and click **Continue to payment**.
+
+### Q. Pay at checkout
+
+1. On `/checkout/[orderId]` check the plan, billing period, subtotal, discount, tax and total.
+2. Fill **Full name**, optional **Company**, **Billing email**, optional **Phone**, **Billing address**, **Country** and **Tax / VAT / TIN number**, and tick the terms checkbox.
+3. Choose an available payment method (only configured methods are listed):
+   - **Bank transfer** — click **Confirm order · $…**. On the next screen transfer the total quoting the order number, then enter your **Bank transfer reference** under **Sent your transfer?** and click **Save reference**. Your plan activates only once our team verifies the transfer.
+   - **Card (Stripe)** — shown only when Stripe is configured; the primary button reads **Continue to secure payment · $…**, redirects to Stripe Checkout and returns to `/checkout/[orderId]/return`.
+4. After a bank transfer, the page shows **Complete your bank transfer**; you can return any time from the dashboard notice **Order … is awaiting payment verification → View transfer instructions**.
+5. If the payment is marked failed, the page explains why; click **Try payment again** to reopen the order with your billing details preserved.
+
+### R. Manage your plan and billing
+
+1. In the sidebar click **Subscription** (mobile: **Menu** → **Subscription**).
+2. Review **Current plan**, status chip, **Billing**, **Active until**, **Plan price**, **Usage & allowances** (service listings, staff accounts, featured placements), **Trust & verification**, **Quick links** and **Billing history**.
+3. To renew or change plan, click **Change plan** (or **Compare plans**) → on `/subscription/plans` pick **Renew monthly**, **Choose annual**, **Switch to Starter (free)** or **Talk to our team** for Enterprise. Renewing the same plan extends from your current end date; changing plan starts a fresh period.
+4. To stop at period end click **Cancel plan** → **Yes, end my plan**. A banner confirms the end date; click **Keep my plan** at any time before then to resume.
+5. Paid orders show **Receipt (PDF)** in Billing history (opens `/api/subscription/invoices/[id]/pdf`).
+6. To manage verification documents open **View verification** (or `/subscription/verification`): replace files, click **Save uploads**, then **Submit for review**. If a reviewer rejects with a note, the note is shown and you can resubmit.
+
+### S. Team accounts and listing limits
+
+1. Click **Team** in the sidebar to see your **Staff allowance** (plan name, limit, used count) and **People with access**.
+2. Under **Add a team member** enter **Full name**, **Work email**, **Temporary password** (at least 8 characters) and click **Add staff account**. Share the temporary password securely.
+3. To remove a member click the trash icon on their row → **Remove**. The workspace owner and your own account cannot be removed.
+4. When your plan’s staff seats are full, the form is replaced by **All staff seats are in use** with a **See plans with more seats** link. When your service listing allowance is full, adding a listing from **Library** shows an upgrade message and the Library banner shows **N of M used**.
+
+### T. Platform admin (verify transfers, documents and enquiries)
+
+1. Sign in with an account listed in `ADMIN_EMAILS` (or role `ADMIN`/`PLATFORM_ADMIN`). In the sidebar open **Platform → Payments** (`/admin/payments`).
+2. Filter orders with the status chips. On an **Awaiting verification** order check the bank reference and billing details, then click **Confirm payment received** to activate the plan (or type a reason and click **Mark as failed** so the partner can retry).
+3. Under **Subscriptions** click **Suspend…**, enter a reason and click **Confirm suspension**; click **Restore subscription** to lift it.
+4. Open **Platform → Verifications** (`/admin/verifications`): review submitted files via **View**, add an optional **Reviewer note**, then click **Approve verification** (or add a note of at least 5 characters and click **Reject with note**).
+5. Open **Platform → Enquiries** (`/admin/enquiries`): read partner messages and click **Mark as handled** / **Reopen enquiry**.
+6. Use **Partner workspace** in the admin header to return to the operator workspace.
+
 ---
 
 ## 9. Deploying on Vercel (PostgreSQL)
@@ -319,6 +446,7 @@ Production deployment uses the `prisma/postgres/schema.prisma` schema (provider 
 
 - Vercel project: `safari-itinerary-builder` (production URL configured in `APP_URL`).
 - Required production env vars: `DATABASE_URL` (Postgres connection string, e.g. Prisma Postgres/Neon from the Vercel Marketplace), `AUTH_SECRET`, `APP_URL`.
+- Subscription env vars to configure in production: `ADMIN_EMAILS` (required to confirm bank transfers / review verifications), `SUPPORT_EMAIL` / `SUPPORT_PHONE` / `SUPPORT_HOURS`, `SUBSCRIPTION_TAX_RATE_PCT` / `SUBSCRIPTION_TAX_LABEL` (if tax applies), bank transfer details (`SUBSCRIPTION_BANK_TRANSFER_ENABLED="true"` plus bank name / account name / account number, optional SWIFT / branch / instructions), and/or `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` with the Stripe webhook endpoint `https://<APP_URL>/api/subscription/webhook/stripe`. No subscription env vars are committed — without them the pricing/onboarding pages still work but checkout shows no available payment method and `/admin` is inaccessible.
 - `scripts/generate-prisma.mjs` generates the PostgreSQL Prisma client when `VERCEL` is set (or `DATABASE_PROVIDER=postgres`), otherwise the SQLite client.
 - `scripts/deploy-db.mjs` runs during the Vercel build: it applies pending PostgreSQL migrations with `prisma migrate deploy` and seeds the demo operator + public library only when the database has zero operators. Locally (no `VERCEL` env) it is a no-op.
 - Manual equivalents for a Postgres database:
@@ -329,7 +457,7 @@ DATABASE_URL="postgres://…" npm run db:pg:deploy
 DATABASE_URL="postgres://…" npm run db:pg:seed
 ```
 
-- `next.config.ts` externalizes `@react-pdf/renderer`, `pdfkit`, and `fontkit` and traces `pdfkit`'s `data` and `standard-fonts` directories plus `public/brand/**/*` so PDF routes render and embed the marketplace logo on Vercel serverless functions.
+- `next.config.ts` externalizes `@react-pdf/renderer`, `pdfkit`, and `fontkit` and traces `pdfkit`'s `data` and `standard-fonts` directories plus `public/brand/**/*` so PDF routes render and embed the marketplace logo on Vercel serverless functions. The same fonts are traced for `/api/subscription/invoices/**/*` (subscription receipt PDF).
 
 ---
 

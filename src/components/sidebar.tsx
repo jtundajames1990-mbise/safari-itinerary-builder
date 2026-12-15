@@ -33,6 +33,16 @@ const NAV = [
     icon: "M7 3v3M17 3v3M4 8h16M4 6h16v15H4V6zm4 8h2m4 0h2m-8 4h2",
   },
   {
+    href: "/subscription",
+    label: "Subscription",
+    icon: "M3 6h18v12H3zM3 10h18M7 15h4",
+  },
+  {
+    href: "/team",
+    label: "Team",
+    icon: "M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75",
+  },
+  {
     href: "/settings",
     label: "Settings",
     icon: "M5 7h10M19 7h0M5 12h4M13 12h6M5 17h0M9 17h10M17 5v4M9 10v4M19 15v4",
@@ -72,7 +82,7 @@ function Brand() {
   );
 }
 
-function NavList({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function NavList({ pathname, onNavigate, isAdmin }: { pathname: string; onNavigate?: () => void; isAdmin?: boolean }) {
   return (
     <nav className="space-y-1">
       {NAV.map((item) => {
@@ -96,6 +106,34 @@ function NavList({ pathname, onNavigate }: { pathname: string; onNavigate?: () =
           </Link>
         );
       })}
+      {isAdmin ? (
+        <>
+          <div className="px-3 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-luxe text-ivory/35">Platform</div>
+          {[
+            { href: "/admin/payments", label: "Payments" },
+            { href: "/admin/verifications", label: "Verifications" },
+            { href: "/admin/enquiries", label: "Enquiries" },
+          ].map((item) => {
+            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={onNavigate}
+                className={clsx(
+                  "flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors",
+                  active
+                    ? "bg-ivory/10 text-gold-soft shadow-[inset_2px_0_0_0_#B08D57]"
+                    : "text-ivory/55 hover:bg-ivory/5 hover:text-ivory",
+                )}
+              >
+                <span className={clsx("h-1.5 w-1.5 flex-none rounded-full", active ? "bg-gold-soft" : "bg-ivory/30")} aria-hidden="true" />
+                {item.label}
+              </Link>
+            );
+          })}
+        </>
+      ) : null}
     </nav>
   );
 }
@@ -104,10 +142,12 @@ export function Sidebar({
   companyName,
   userName,
   email,
+  isAdmin = false,
 }: {
   companyName: string;
   userName: string;
   email: string;
+  isAdmin?: boolean;
 }) {
   const pathname = usePathname() ?? "/dashboard";
 
@@ -119,8 +159,10 @@ export function Sidebar({
           <summary className="btn cursor-pointer list-none border border-ivory/20 text-xs text-ivory">
             Menu
           </summary>
-          <div className="absolute right-0 top-11 w-60 rounded-xl border border-line bg-white p-2 shadow-lift">
-            <NavList pathname={pathname} />
+          <div className="absolute right-0 top-11 max-h-[70vh] w-60 overflow-y-auto rounded-xl border border-line bg-white p-2 shadow-lift">
+            <div className="rounded-xl bg-forest p-2">
+              <NavList pathname={pathname} isAdmin={isAdmin} />
+            </div>
             <form action={logoutAction} className="mt-2 border-t border-line pt-2">
               <button type="submit" className="w-full rounded-lg px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50">
                 Sign out
@@ -145,8 +187,8 @@ export function Sidebar({
         <div className="mt-7 px-3 text-[10px] font-semibold uppercase tracking-luxe text-ivory/35">
           Workspace
         </div>
-        <div className="mt-2">
-          <NavList pathname={pathname} />
+        <div className="mt-2 overflow-y-auto">
+          <NavList pathname={pathname} isAdmin={isAdmin} />
         </div>
 
         <div className="mt-auto border-t border-ivory/10 pt-5">

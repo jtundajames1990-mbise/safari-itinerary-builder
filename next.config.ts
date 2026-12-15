@@ -8,6 +8,10 @@ const nextConfig: NextConfig = {
       "./node_modules/pdfkit/js/standard-fonts/**/*",
       "./public/brand/**/*",
     ],
+    "/api/subscription/invoices/**/*": [
+      "./node_modules/pdfkit/js/data/**/*",
+      "./node_modules/pdfkit/js/standard-fonts/**/*",
+    ],
   },
   experimental: {
     serverActions: {

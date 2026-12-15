@@ -41,6 +41,12 @@ model Operator {
   documents     Document[]
   auditLogs     AuditLog[]
   notifications Notification[]
+  partnerProfile       PartnerProfile?
+  subscription         Subscription?
+  uploads              Upload[]
+  verificationDocuments VerificationDocument[]
+  subscriptionOrders   SubscriptionOrder[]
+  subscriptionInvoices SubscriptionInvoice[]
 }
 
 model User {
@@ -415,4 +421,225 @@ model Notification {
 
   @@unique([operatorId, dedupeKey])
   @@index([operatorId, createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Subscription & partner onboarding
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Plan {
+  id                   String   @id
+  name                 String
+  tagline              String
+  description          String
+  audience             String
+  currency             String   @default("USD")
+  monthlyPriceCents    Int?
+  annualPriceCents     Int?
+  free                 Boolean  @default(false)
+  customPricing        Boolean  @default(false)
+  recommended          Boolean  @default(false)
+  sortOrder            Int      @default(0)
+  active               Boolean  @default(true)
+  listingLimit         Int?
+  staffLimit           Int?
+  featuredPlacements   Int      @default(0)
+  analyticsLevel       String   @default("basic")
+  supportLevel         String   @default("community")
+  entitlementsJson     String   @default("{}")
+  featuresJson         String   @default("[]")
+  categoryFeaturesJson String   @default("{}")
+  excludedJson         String   @default("[]")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  categories    PlanCategory[]
+  subscriptions Subscription[]
+  orders        SubscriptionOrder[]
+}
+
+model PlanCategory {
+  id                String   @id @default(cuid())
+  planId            String
+  plan              Plan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+  category          String
+  monthlyPriceCents Int?
+  annualPriceCents  Int?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([planId, category])
+  @@index([category])
+}
+
+model PartnerProfile {
+  id                      String    @id @default(cuid())
+  operatorId              String    @unique
+  operator                Operator  @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  category                String?
+  headline                String?
+  bio                     String?
+  city                    String?
+  region                  String?
+  languages               String?
+  coverUploadId           String?
+  logoUploadId            String?
+  verificationStatus      String    @default("NOT_SUBMITTED")
+  verificationNote        String?
+  verificationSubmittedAt DateTime?
+  verifiedAt              DateTime?
+  onboardingStep          Int       @default(1)
+  onboardingCompletedAt   DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  documents VerificationDocument[]
+}
+
+model VerificationDocument {
+  id         String         @id @default(cuid())
+  operatorId String
+  operator   Operator       @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  profileId  String
+  profile    PartnerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  uploadId   String
+  upload     Upload         @relation(fields: [uploadId], references: [id], onDelete: Cascade)
+  type       String
+  label      String?
+  status     String         @default("SUBMITTED")
+  reviewNote String?
+  createdAt  DateTime       @default(now())
+
+  @@index([operatorId])
+  @@index([profileId])
+}
+
+model Upload {
+  id         String   @id @default(cuid())
+  operatorId String
+  operator   Operator @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  kind       String
+  fileName   String
+  mimeType   String
+  sizeBytes  Int
+  data       Bytes
+  createdAt  DateTime @default(now())
+
+  documents VerificationDocument[]
+
+  @@index([operatorId])
+}
+
+model Subscription {
+  id                    String    @id @default(cuid())
+  operatorId            String    @unique
+  operator              Operator  @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  planId                String
+  plan                  Plan      @relation(fields: [planId], references: [id])
+  category              String    @default("tour_operator")
+  billingCycle          String    @default("monthly")
+  status                String    @default("ACTIVE")
+  currentPeriodStart    DateTime?
+  currentPeriodEnd      DateTime?
+  cancelAtPeriodEnd     Boolean   @default(false)
+  cancelledAt           DateTime?
+  suspendedAt           DateTime?
+  suspensionReason      String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+}
+
+model SubscriptionOrder {
+  id               String    @id @default(cuid())
+  number           String    @unique
+  operatorId       String
+  operator         Operator  @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  planId           String
+  plan             Plan      @relation(fields: [planId], references: [id])
+  planName         String
+  category         String
+  billingCycle     String
+  kind             String    @default("new")
+  status           String    @default("PENDING_PAYMENT")
+  currency         String    @default("USD")
+  subtotalCents    Int
+  discountCents    Int       @default(0)
+  discountLabel    String?
+  taxLabel         String?
+  taxRatePct       Float     @default(0)
+  taxCents         Int       @default(0)
+  totalCents       Int
+  periodMonths     Int       @default(1)
+  paymentMethod    String?
+  providerRef      String?
+  paymentReference String?
+  failureReason    String?
+  billingName      String?
+  billingEmail     String?
+  billingPhone     String?
+  billingCompany   String?
+  billingAddress   String?
+  billingCountry   String?
+  billingTaxId     String?
+  termsAcceptedAt  DateTime?
+  eventsJson       String    @default("[]")
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  paidAt           DateTime?
+  failedAt         DateTime?
+  cancelledAt      DateTime?
+  expiresAt        DateTime?
+
+  invoice SubscriptionInvoice?
+
+  @@index([operatorId])
+  @@index([status])
+}
+
+model SubscriptionInvoice {
+  id             String            @id @default(cuid())
+  number         String            @unique
+  operatorId     String
+  operator       Operator          @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  orderId        String            @unique
+  order          SubscriptionOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status         String            @default("ISSUED")
+  planName       String
+  category       String
+  billingCycle   String
+  periodLabel    String
+  currency       String
+  subtotalCents  Int
+  discountCents  Int               @default(0)
+  discountLabel  String?
+  taxLabel       String?
+  taxRatePct     Float             @default(0)
+  taxCents       Int               @default(0)
+  totalCents     Int
+  billingName    String?
+  billingEmail   String?
+  billingCompany String?
+  billingAddress String?
+  billingCountry String?
+  billingTaxId   String?
+  paymentMethod  String?
+  paymentRef     String?
+  issuedAt       DateTime          @default(now())
+  paidAt         DateTime?
+
+  @@index([operatorId])
+}
+
+model PlatformEnquiry {
+  id           String    @id @default(cuid())
+  name         String
+  email        String
+  company      String?
+  category     String?
+  planInterest String?
+  message      String
+  handledAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([createdAt])
 }
