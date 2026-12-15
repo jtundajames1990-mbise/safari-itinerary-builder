@@ -8,6 +8,7 @@ import { parseWorkflow } from "@/lib/workflow";
 import { formatDate, formatMoney } from "@/lib/format";
 import { StatusBadge } from "@/components/ui";
 import { OverviewForm } from "@/components/builder/overview-form";
+import { DeleteItineraryControl } from "@/components/builder/delete-itinerary";
 import { DaysTab } from "@/components/builder/days-tab";
 import { RouteTab } from "@/components/builder/route-tab";
 import { PricingTab } from "@/components/builder/pricing-tab";
@@ -271,27 +272,38 @@ export default async function BuilderPage({
       ) : null}
 
       {tab === "overview" ? (
-        <OverviewForm
-          itineraryId={itinerary.id}
-          clients={clients}
-          initialValues={{
-            title: itinerary.title,
-            clientId: itinerary.clientId ?? "",
-            adults: itinerary.adults,
-            children: itinerary.children,
-            childrenAges: itinerary.childrenAges ?? "",
-            startDate: toDateInput(itinerary.startDate),
-            endDate: toDateInput(itinerary.endDate),
-            country: itinerary.country,
-            regions: itinerary.regions ?? "",
-            travelStyle: itinerary.travelStyle,
-            language: itinerary.language,
-            currency: itinerary.currency,
-            introduction: itinerary.introduction ?? "",
-            internalNotes: itinerary.internalNotes ?? "",
-            heroImageUrl: itinerary.heroImageUrl ?? "",
-          }}
-        />
+        <>
+          <OverviewForm
+            itineraryId={itinerary.id}
+            clients={clients}
+            initialValues={{
+              title: itinerary.title,
+              clientId: itinerary.clientId ?? "",
+              adults: itinerary.adults,
+              children: itinerary.children,
+              childrenAges: itinerary.childrenAges ?? "",
+              startDate: toDateInput(itinerary.startDate),
+              endDate: toDateInput(itinerary.endDate),
+              country: itinerary.country,
+              regions: itinerary.regions ?? "",
+              travelStyle: itinerary.travelStyle,
+              language: itinerary.language,
+              currency: itinerary.currency,
+              introduction: itinerary.introduction ?? "",
+              internalNotes: itinerary.internalNotes ?? "",
+              heroImageUrl: itinerary.heroImageUrl ?? "",
+            }}
+          />
+          <div className="card mt-6 flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-semibold text-charcoal">Delete this itinerary</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                Permanently removes {itinerary.reference}, its days, pricing, proposals, bookings and documents. This cannot be undone.
+              </p>
+            </div>
+            <DeleteItineraryControl itineraryId={itinerary.id} reference={itinerary.reference} />
+          </div>
+        </>
       ) : null}
 
       {tab === "days" ? (

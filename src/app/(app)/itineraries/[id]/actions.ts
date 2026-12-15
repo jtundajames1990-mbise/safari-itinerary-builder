@@ -42,6 +42,23 @@ function refresh(id: string) {
   revalidatePath("/itineraries");
 }
 
+export async function deleteItinerary(itineraryId: string): Promise<void> {
+  const user = await requireUser();
+  const itinerary = await ownedItinerary(user, itineraryId);
+  await db.itinerary.delete({ where: { id: itineraryId } });
+  await logAudit({
+    operatorId: user.operatorId,
+    userId: user.id,
+    action: "itinerary.deleted",
+    entity: "Itinerary",
+    entityId: itineraryId,
+    detail: { reference: itinerary.reference, title: itinerary.title },
+  });
+  revalidatePath("/dashboard");
+  revalidatePath("/itineraries");
+  redirect("/itineraries");
+}
+
 export async function updateOverview(
   itineraryId: string,
   _prev: ActionState,

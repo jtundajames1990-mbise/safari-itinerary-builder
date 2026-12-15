@@ -48,11 +48,11 @@ function DayCard({
 
   return (
     <div className="card">
-      <div className="flex flex-wrap items-start justify-between gap-3 p-4">
+      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="flex min-w-0 flex-1 items-start gap-3 text-left"
+          className="flex min-w-0 items-start gap-3 text-left sm:flex-1"
           aria-expanded={open}
         >
           <span className="mt-0.5 flex h-11 w-11 flex-none flex-col items-center justify-center rounded-xl border border-gold/40 bg-gold-pale/60">
@@ -72,7 +72,7 @@ function DayCard({
           </span>
         </button>
 
-        <div className="flex flex-none items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1 sm:flex-none">
           <form action={moveDay.bind(null, itineraryId, day.id, "up")}>
             <button type="submit" className="btn-outline btn-sm" aria-label={`Move day ${day.dayNumber} up`}>
               ↑
