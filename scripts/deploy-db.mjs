@@ -49,6 +49,13 @@ try {
     });
   } else {
     console.log(`[db-deploy] database already initialized (${operators} operator(s))`);
+    // An initialised partner database still needs the default written guides and
+    // lessons. This only inserts missing slugs, so admin edits survive deploys.
+    console.log("[db-deploy] seeding default help guides and tutorial lessons");
+    execFileSync("npx", ["tsx", "scripts/seed-content.mts"], {
+      stdio: "inherit",
+      env: { ...process.env, DATABASE_URL: direct },
+    });
   }
 } finally {
   await prisma.$disconnect();
