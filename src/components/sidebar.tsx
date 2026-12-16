@@ -47,6 +47,16 @@ const NAV = [
     label: "Settings",
     icon: "M5 7h10M19 7h0M5 12h4M13 12h6M5 17h0M9 17h10M17 5v4M9 10v4M19 15v4",
   },
+  {
+    href: "/tutorials",
+    label: "Tutorials & Learning",
+    icon: "M3 6.5L12 3l9 3.5-9 3.5-9-3.5zM7 10.5V15c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5v-4.5M21 6.5V12",
+  },
+  {
+    href: "/help",
+    label: "Help & Training Center",
+    icon: "M12 6.5C10.5 5.2 8.5 4.5 5 4.5v13c3.5 0 5.5.7 7 2 1.5-1.3 3.5-2 7-2v-13c-3.5 0-5.5.7-7 2zM12 6.5v13",
+  },
 ];
 
 function NavIcon({ d }: { d: string }) {
@@ -113,6 +123,8 @@ function NavList({ pathname, onNavigate, isAdmin }: { pathname: string; onNaviga
             { href: "/admin/payments", label: "Payments" },
             { href: "/admin/verifications", label: "Verifications" },
             { href: "/admin/enquiries", label: "Enquiries" },
+            { href: "/admin/help", label: "Help & Training" },
+            { href: "/admin/tutorials", label: "Tutorials" },
           ].map((item) => {
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (

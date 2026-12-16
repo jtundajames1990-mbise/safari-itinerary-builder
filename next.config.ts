@@ -12,6 +12,11 @@ const nextConfig: NextConfig = {
       "./node_modules/pdfkit/js/data/**/*",
       "./node_modules/pdfkit/js/standard-fonts/**/*",
     ],
+    "/api/help/**/*": [
+      "./node_modules/pdfkit/js/data/**/*",
+      "./node_modules/pdfkit/js/standard-fonts/**/*",
+      "./public/brand/**/*",
+    ],
   },
   experimental: {
     serverActions: {

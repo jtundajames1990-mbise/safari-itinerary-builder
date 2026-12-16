@@ -60,6 +60,8 @@ model User {
   createdAt    DateTime @default(now())
 
   auditLogs AuditLog[]
+  helpProgress HelpGuideProgress[]
+  tutorialProgress TutorialProgress[]
 }
 
 model Client {
@@ -456,6 +458,8 @@ model Plan {
   categories    PlanCategory[]
   subscriptions Subscription[]
   orders        SubscriptionOrder[]
+  helpGuides    HelpGuidePlan[]
+  tutorials     TutorialPlan[]
 }
 
 model PlanCategory {
@@ -642,4 +646,143 @@ model PlatformEnquiry {
   createdAt    DateTime  @default(now())
 
   @@index([createdAt])
+}
+
+// ── Help & Training Center ────────────────────────────────────────────────
+
+model HelpGuide {
+  id               String             @id @default(cuid())
+  slug             String             @unique
+  title            String
+  category         String
+  summary          String
+  language         String             @default("English")
+  readingMinutes   Int                @default(5)
+  bodyJson         String             @default("{}")
+  status           String             @default("DRAFT")
+  access           String             @default("FREE")
+  featured         Boolean            @default(false)
+  version          Int                @default(1)
+  sortOrder        Int                @default(0)
+  videoUrl         String?
+  videoTitle       String?
+  pdfMode          String             @default("GENERATED")
+  pdfAssetId       String?
+  pdfAsset         HelpAsset?         @relation("HelpGuidePdf", fields: [pdfAssetId], references: [id], onDelete: SetNull)
+  thumbnailAssetId String?
+  thumbnailAsset   HelpAsset?         @relation("HelpGuideThumbnail", fields: [thumbnailAssetId], references: [id], onDelete: SetNull)
+  views            Int                @default(0)
+  downloads        Int                @default(0)
+  publishedAt      DateTime?
+  createdBy        String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  plans    HelpGuidePlan[]
+  progress HelpGuideProgress[]
+
+  @@index([status, category])
+  @@index([category])
+}
+
+model HelpGuidePlan {
+  id        String    @id @default(cuid())
+  guideId   String
+  guide     HelpGuide @relation(fields: [guideId], references: [id], onDelete: Cascade)
+  planId    String
+  plan      Plan      @relation(fields: [planId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+
+  @@unique([guideId, planId])
+  @@index([planId])
+}
+
+model HelpGuideProgress {
+  id          String    @id @default(cuid())
+  guideId     String
+  guide       HelpGuide @relation(fields: [guideId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  completedAt DateTime  @default(now())
+
+  @@unique([guideId, userId])
+  @@index([userId])
+}
+
+model HelpAsset {
+  id         String   @id @default(cuid())
+  kind       String
+  fileName   String
+  mimeType   String
+  sizeBytes  Int
+  data       Bytes
+  uploadedBy String?
+  createdAt  DateTime @default(now())
+
+  pdfGuides       HelpGuide[] @relation("HelpGuidePdf")
+  thumbnailGuides HelpGuide[] @relation("HelpGuideThumbnail")
+}
+
+model HelpSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model Tutorial {
+  id              String   @id @default(cuid())
+  slug            String   @unique
+  title           String
+  summary         String
+  category        String
+  level           String   @default("BEGINNER")
+  language        String   @default("English")
+  youtubeUrl      String?
+  youtubeId       String?
+  durationMinutes Int      @default(10)
+  guideJson       String   @default("{}")
+  status          String   @default("DRAFT")
+  comingSoon      Boolean  @default(false)
+  access          String   @default("FREE")
+  featured        Boolean  @default(false)
+  sequence        Int      @default(0)
+  views           Int      @default(0)
+  publishedAt     DateTime?
+  createdBy       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  plans    TutorialPlan[]
+  progress TutorialProgress[]
+
+  @@index([status, category])
+  @@index([status, featured])
+  @@index([sequence])
+}
+
+model TutorialPlan {
+  id          String   @id @default(cuid())
+  tutorialId  String
+  tutorial    Tutorial @relation(fields: [tutorialId], references: [id], onDelete: Cascade)
+  planId      String
+  plan        Plan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+
+  @@unique([tutorialId, planId])
+  @@index([planId])
+}
+
+model TutorialProgress {
+  id           String    @id @default(cuid())
+  tutorialId   String
+  tutorial     Tutorial  @relation(fields: [tutorialId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  completed    Boolean   @default(false)
+  lastViewedAt DateTime  @default(now())
+  completedAt  DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@unique([tutorialId, userId])
+  @@index([userId, completed])
 }

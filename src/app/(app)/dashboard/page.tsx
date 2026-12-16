@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { EmptyState, PageHeader, StatCard, StatusBadge } from "@/components/ui";
 import { formatDate, formatMoney, percent } from "@/lib/format";
+import { buildLearningSummary, getTutorialProgressMap, listTutorialCards } from "@/lib/tutorial/service";
 
 export const dynamic = "force-dynamic";
 
@@ -79,6 +80,12 @@ export default async function DashboardPage() {
   const pendingCurrencySum = pendingAgg._sum.amount ?? 0;
   const conversion = percent(confirmedBookings, sentItineraryCount || 0);
 
+  const [tutorialCards, tutorialProgress] = await Promise.all([
+    listTutorialCards({ userId: user.id }).catch(() => []),
+    getTutorialProgressMap(user.id).catch(() => new Map<string, { completed: boolean; lastViewedAt: number }>()),
+  ]);
+  const learning = tutorialCards.length ? buildLearningSummary(tutorialCards, tutorialProgress) : null;
+
   return (
     <div>
       <PageHeader
@@ -96,6 +103,40 @@ export default async function DashboardPage() {
           </>
         }
       />
+
+      <section className="card mb-8 flex flex-col gap-4 p-5 md:flex-row md:items-center md:justify-between md:p-6">
+        <div className="min-w-0">
+          <p className="eyebrow-ink">Tutorials &amp; Learning Center</p>
+          <h2 className="mt-1.5 font-display text-xl text-charcoal">Learn how to use the system</h2>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted">
+            {learning && learning.resume
+              ? `Next lesson: ${learning.resume.title} — ${learning.resume.summary}`
+              : "Forty-five short lessons on itineraries, pricing, proposal design, clients and bookings. Every lesson has a written guide you can follow without the video."}
+          </p>
+          {learning ? (
+            <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+              <span className="tabular">
+                {learning.completedCount}/{learning.totalPublished} lessons completed
+              </span>
+              <span className="usage-track inline-block h-1.5 w-28 align-middle">
+                <span
+                  className="usage-fill block h-full"
+                  style={{ width: `${Math.max(learning.percentComplete, learning.completedCount > 0 ? 6 : 0)}%` }}
+                />
+              </span>
+              <span>{learning.percentComplete}%</span>
+            </p>
+          ) : null}
+        </div>
+        <div className="flex flex-none flex-wrap items-center gap-2">
+          <Link href="/tutorials" className="btn-gold">
+            {learning && learning.completedCount > 0 && learning.resume ? "Continue learning" : "Learn how to use the system"}
+          </Link>
+          <Link href="/help" className="btn-outline btn-sm">
+            Written manuals
+          </Link>
+        </div>
+      </section>
 
       {totalItineraries === 0 ? (
         <div className="mb-8">

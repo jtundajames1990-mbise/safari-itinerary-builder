@@ -1,6 +1,8 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { PLAN_SEEDS } from "../src/lib/subscription/catalog";
+import { ensureHelpSeeded } from "../src/lib/help/seed";
+import { ensureTutorialsSeeded } from "../src/lib/tutorial/seed";
 
 const prisma = new PrismaClient();
 
@@ -188,6 +190,8 @@ const publicLibrary = [
 
 async function main() {
   await seedPlans();
+  const helpGuidesCreated = await ensureHelpSeeded();
+  const tutorialsCreated = await ensureTutorialsSeeded();
   const passwordHash = await bcrypt.hash("safari1234", 12);
 
   const operator = await prisma.operator.upsert({
@@ -269,6 +273,8 @@ async function main() {
   console.log("Login: demo@serengeti-trails.co / safari1234");
   console.log(`Public library items: ${publicLibrary.length}`);
   console.log(`Subscription plans: ${await prisma.plan.count()} (catalogue seeded, existing rows untouched)`);
+  console.log(`Help guides: ${await prisma.helpGuide.count()} (${helpGuidesCreated} created by this run; existing guides untouched)`);
+  console.log(`Tutorials: ${await prisma.tutorial.count()} (${tutorialsCreated} created by this run; existing lessons untouched)`);
 }
 
 main()

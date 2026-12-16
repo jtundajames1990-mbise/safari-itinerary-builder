@@ -8,6 +8,8 @@ const TABS = [
   { href: "/admin/payments", label: "Payments & subscriptions" },
   { href: "/admin/verifications", label: "Verifications" },
   { href: "/admin/enquiries", label: "Enquiries" },
+  { href: "/admin/help", label: "Help & Training" },
+  { href: "/admin/tutorials", label: "Tutorials" },
 ];
 
 export function AdminNav() {
